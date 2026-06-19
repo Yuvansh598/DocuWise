@@ -892,3 +892,101 @@ def get_total_duplicates() -> int:
             "SELECT COUNT(*) FROM document_relationships"
         ).fetchone()
     return row[0] if row else 0
+
+
+# ---------------------------------------------------------------------------
+# Clean startup & directory scoping (fresh slate / scan scope fixes)
+# ---------------------------------------------------------------------------
+
+def clear_db() -> None:
+    """
+    Wipe all tables in the database to start with a completely fresh slate.
+    """
+    import logging as _log
+    _logger = _log.getLogger(__name__)
+    _logger.info("Wiping database tables to start fresh.")
+    try:
+        conn = _connect()
+        with conn:
+            conn.execute("DELETE FROM document_relationships;")
+            conn.execute("DELETE FROM documents;")
+            conn.execute("DELETE FROM user_rules;")
+            conn.execute("DELETE FROM scan_sessions;")
+            conn.execute("DELETE FROM rate_limit_log;")
+        # Run VACUUM outside the transaction block, then close the connection
+        conn.execute("VACUUM;")
+        conn.close()
+        _logger.info("Database wiped successfully.")
+    except Exception as exc:
+        _logger.error("Failed to wipe database: %s", exc)
+
+
+def remove_documents_outside_directory(root_folder: str) -> int:
+    """
+    Remove all document records from the database that are not located
+    under the specified root_folder.
+    """
+    import os
+    import logging as _log
+    _logger = _log.getLogger(__name__)
+
+    # Normalize root folder path
+    norm_root = os.path.abspath(root_folder).lower()
+    if not norm_root.endswith(os.sep):
+        norm_root += os.sep
+
+    deleted_count = 0
+    try:
+        conn = _connect()
+        with conn:
+            # Get all file paths
+            rows = conn.execute("SELECT id, file_path FROM documents").fetchall()
+            to_delete = []
+            for row in rows:
+                doc_id = row["id"]
+                fp = os.path.abspath(row["file_path"]).lower()
+                # If it doesn't start with the root directory path and isn't the root itself, delete it
+                if not fp.startswith(norm_root) and fp != norm_root.rstrip(os.sep):
+                    to_delete.append(doc_id)
+            
+            if to_delete:
+                # Delete in chunks
+                placeholders = ",".join("?" for _ in to_delete)
+                conn.execute(f"DELETE FROM documents WHERE id IN ({placeholders})", to_delete)
+                deleted_count = len(to_delete)
+                _logger.info("Removed %d out-of-scope documents from database.", deleted_count)
+    except Exception as exc:
+        _logger.error("Failed to remove out-of-scope documents: %s", exc)
+        
+    return deleted_count
+
+
+def get_all_relationships() -> list[dict]:
+    """
+    Retrieve all document relationships with filenames and paths of both A and B.
+    """
+    conn = _connect()
+    with conn:
+        rows = conn.execute("""
+            SELECT 
+                dr.id,
+                dr.source_document_id,
+                dr.target_document_id,
+                dr.relationship_type,
+                dr.similarity_score,
+                dr.reason,
+                dr.created_at,
+                da.filename AS source_filename,
+                da.file_path AS source_file_path,
+                da.file_size_kb AS source_size_kb,
+                db.filename AS target_filename,
+                db.file_path AS target_file_path,
+                db.file_size_kb AS target_size_kb
+            FROM document_relationships dr
+            JOIN documents da ON da.id = dr.source_document_id
+            JOIN documents db ON db.id = dr.target_document_id
+            ORDER BY dr.similarity_score DESC
+        """).fetchall()
+    return _rows_to_dicts(rows)
+
+

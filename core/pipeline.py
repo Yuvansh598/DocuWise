@@ -25,6 +25,7 @@ from core.database import (
     get_documents_by_status,
     init_db,
     update_document_status,
+    remove_documents_outside_directory,
 )
 from core.embedder import detect_duplicates, embed_document
 from core.extractor import process_document
@@ -57,9 +58,8 @@ def process_pending_documents(
     Args:
         progress_callback: Optional callable invoked after each document
                            completes all three stages. Signature:
-                               callback(current: int, total: int, filename: str)
-                           Useful for driving a UI progress bar without
-                           coupling the pipeline to any specific UI framework.
+                               callback(current: int, total: int, filename: str, percent: int)
+                           Useful for driving a UI progress bar with percentage.
 
     Returns:
         Summary dict:
@@ -103,7 +103,8 @@ def process_pending_documents(
             )
             update_document_status(file_path, "missing")
             counters["failed"] += 1
-            _report_progress(progress_callback, index, total, filename)
+            percent = int((index / total) * 100) if total > 0 else 0
+            _report_progress(progress_callback, index, total, filename, percent)
             continue
 
         doc_failed = False
@@ -120,7 +121,8 @@ def process_pending_documents(
                 # Skip Gemini analysis and embedding — this is not a failure.
                 logger.info("Image-only PDF skipped (no OCR): '%s'", filename)
                 counters["image_only"] += 1
-                _report_progress(progress_callback, index, total, filename)
+                percent = int((index / total) * 100) if total > 0 else 0
+                _report_progress(progress_callback, index, total, filename, percent)
                 continue
         except Exception as exc:  # noqa: BLE001
             logger.error("Extract raised exception for '%s': %s", filename, exc, exc_info=True)
@@ -128,7 +130,8 @@ def process_pending_documents(
 
         if doc_failed:
             counters["failed"] += 1
-            _report_progress(progress_callback, index, total, filename)
+            percent = int((index / total) * 100) if total > 0 else 0
+            _report_progress(progress_callback, index, total, filename, percent)
             continue
 
         # ── Stage 2: Analyze ─────────────────────────────────────────────────
@@ -143,7 +146,8 @@ def process_pending_documents(
 
         if doc_failed:
             counters["failed"] += 1
-            _report_progress(progress_callback, index, total, filename)
+            percent = int((index / total) * 100) if total > 0 else 0
+            _report_progress(progress_callback, index, total, filename, percent)
             continue
 
         # ── Stage 3: Embed ───────────────────────────────────────────────────
@@ -162,7 +166,8 @@ def process_pending_documents(
             counters["processed"] += 1
             logger.info("Completed '%s' ✓", filename)
 
-        _report_progress(progress_callback, index, total, filename)
+        percent = int((index / total) * 100) if total > 0 else 0
+        _report_progress(progress_callback, index, total, filename, percent)
 
     logger.info(
         "Pipeline complete — processed=%d  failed=%d  image_only=%d  skipped=%d",
@@ -337,6 +342,13 @@ def run_full_scan(
     # Ensure DB schema is up to date (idempotent — safe to call every run).
     init_db()
 
+    # Clean up any document records from other directories.
+    # This restricts the current database state only to the selected folder,
+    # resolving the issue where previous drive scans bleed into folder-specific scans.
+    removed_count = remove_documents_outside_directory(root_folder)
+    if removed_count:
+        logger.info("Removed %d out-of-scope documents from database before scan.", removed_count)
+
     # ── Stage 0: Mark deleted files as missing ────────────────────────────────
     # Must run before scan so already-indexed files that were physically deleted
     # are flagged 'missing' before the pipeline attempts to process them.
@@ -405,6 +417,7 @@ def _report_progress(
     current: int,
     total: int,
     filename: str,
+    percent: int = 0,
 ) -> None:
     """
     Invoke the progress callback if one was provided.
@@ -417,10 +430,11 @@ def _report_progress(
         current:  1-based index of the document just processed.
         total:    Total number of documents in this batch.
         filename: Bare filename of the document just processed.
+        percent:  Completion percentage (0-100).
     """
     if callback is None:
         return
     try:
-        callback(current, total, filename)
+        callback(current, total, filename, percent)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Progress callback raised an exception: %s", exc)

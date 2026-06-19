@@ -49,28 +49,28 @@ _ROLE_FILE_PATH  = Qt.ItemDataRole.UserRole
 _ROLE_IMP_INT    = Qt.ItemDataRole.UserRole + 1   # raw importance int for delegate
 
 _STATUS_COLORS = {
-    "embedded":   "#27ae60",
-    "analyzed":   "#2980b9",
-    "extracted":  "#f39c12",
-    "pending":    "#7f8c8d",
-    "failed":     "#e74c3c",
-    "image_only": "#8e44ad",
+    "embedded":   "#10b981",   # Emerald-500
+    "analyzed":   "#3b82f6",   # Blue-500
+    "extracted":  "#f59e0b",   # Amber-500
+    "pending":    "#94a3b8",   # Slate-400
+    "failed":     "#ef4444",   # Red-500
+    "image_only": "#8b5cf6",   # Violet-500
 }
 
 _SOURCE_COLORS = {
-    "nvidia":   ("#1a6b3a", "#d5f5e3"),   # dark green text, light green bg
-    "gemini":   ("#1a5276", "#d6eaf8"),   # dark blue text, light blue bg
-    "fallback": ("#7d6608", "#fef9e7"),   # amber text, cream bg
-    "cached":   ("#4a235a", "#f5eef8"),   # purple text, light purple bg
+    "nvidia":   ("#10b981", "#064e3b"),   # Bright green text, dark green bg
+    "gemini":   ("#3b82f6", "#1e3a8a"),   # Bright blue text, dark blue bg
+    "fallback": ("#f59e0b", "#78350f"),   # Amber text, dark brown bg
+    "cached":   ("#8b5cf6", "#4c1d95"),   # Violet text, dark violet bg
 }
 
 
 def _importance_color(value: int) -> str:
     if value <= 3:
-        return "#e74c3c"
+        return "#ef4444"
     if value <= 6:
-        return "#f39c12"
-    return "#27ae60"
+        return "#f59e0b"
+    return "#10b981"
 
 
 
@@ -134,6 +134,7 @@ class _FilterProxy(QSortFilterProxyModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._category_filter = ""
+        self._status_filter = ""
         self.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.setFilterKeyColumn(-1)
 
@@ -141,12 +142,26 @@ class _FilterProxy(QSortFilterProxyModel):
         self._category_filter = category
         self.invalidateFilter()
 
+    def set_status_filter(self, status: str):
+        self._status_filter = status
+        self.invalidateFilter()
+
     def filterAcceptsRow(self, source_row: int, source_parent) -> bool:
         model = self.sourceModel()
+        
+        # Category filter
         if self._category_filter:
             cat_item = model.item(source_row, _COL_CATEGORY)
             if (cat_item.text() if cat_item else "") != self._category_filter:
                 return False
+        
+        # Status filter
+        if self._status_filter:
+            status_item = model.item(source_row, _COL_STATUS)
+            if (status_item.text() if status_item else "") != self._status_filter:
+                return False
+        
+        # Search filter
         search = self.filterRegularExpression().pattern()
         if not search:
             return True
@@ -500,6 +515,23 @@ class DocumentTableWidget(QWidget):
 
     def _on_category_changed(self, text: str):
         self._proxy.set_category_filter("" if text == "All Categories" else text)
+        self._update_count_label()
+
+    def set_status_filter(self, status: str):
+        """Filter documents by processing status (public method for stat card clicks)."""
+        self._proxy.set_status_filter(status)
+        self._update_count_label()
+
+    def clear_filters(self):
+        """Clear all filters (status and category)."""
+        self._proxy.set_status_filter("")
+        self._proxy.set_category_filter("")
+        self._cat_filter.blockSignals(True)
+        self._cat_filter.setCurrentIndex(0)
+        self._cat_filter.blockSignals(False)
+        self._search.blockSignals(True)
+        self._search.clear()
+        self._search.blockSignals(False)
         self._update_count_label()
 
     def _on_selection_changed(self, selected, _deselected):

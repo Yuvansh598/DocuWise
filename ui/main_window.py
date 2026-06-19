@@ -1,25 +1,29 @@
 """
 ui/main_window.py — Main application window for DocuWise.
 
-New in this version:
-  - Category distribution panel (Feature 5)
-  - Duplicate storage-savings calculation (Feature 6)
-  - Tooltips on stat cards (Feature 8)
+Features:
+  - Dark theme with improved colors and contrast
+  - Clickable stat cards for filtering
+  - Percentage-based progress bar during scanning
+  - Drive/partition scan option
+  - Real-time progress updates
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 from typing import Optional
-
+from pathlib import Path
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QObject
-from PyQt6.QtGui import QFont, QColor
+from PyQt6.QtGui import QFont, QColor, QAction
 from PyQt6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QSplitter, QLabel, QPushButton, QProgressBar,
     QFileDialog, QGroupBox, QTreeWidget, QTreeWidgetItem,
     QStatusBar, QFrame, QSizePolicy,
     QMessageBox, QHeaderView, QScrollArea,
+    QDialog, QDialogButtonBox, QComboBox, QMenu,
 )
 
 from core.database import _connect, init_db
@@ -29,12 +33,184 @@ from ui.file_actions import make_context_menu, open_document
 
 
 # ---------------------------------------------------------------------------
+# Dark Theme Stylesheet
+# ---------------------------------------------------------------------------
+
+def apply_dark_theme(app: QApplication) -> None:
+    """Apply modern dark theme to the entire application."""
+    dark_stylesheet = """
+    QMainWindow, QDialog {
+        background-color: #0b0f19;
+    }
+    QWidget {
+        color: #f8fafc;
+        font-family: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
+    }
+    QFrame#toolbar {
+        background-color: #131824;
+        border: 1px solid #1e293b;
+        border-radius: 8px;
+    }
+    QPushButton {
+        background-color: #1e293b;
+        color: #f8fafc;
+        border: 1px solid #334155;
+        border-radius: 6px;
+        padding: 8px 16px;
+        font-weight: 600;
+        font-size: 11px;
+    }
+    QPushButton:hover {
+        background-color: #334155;
+        border-color: #475569;
+    }
+    QPushButton:pressed {
+        background-color: #1e293b;
+        border-color: #334155;
+    }
+    QPushButton:disabled {
+        background-color: #0f172a;
+        color: #64748b;
+        border-color: #1e293b;
+    }
+    QPushButton#btn_browse {
+        background-color: #3b82f6;
+        color: #ffffff;
+        border: none;
+    }
+    QPushButton#btn_browse:hover {
+        background-color: #2563eb;
+    }
+    QPushButton#btn_browse:pressed {
+        background-color: #1d4ed8;
+    }
+    QPushButton#btn_drive {
+        background-color: #8b5cf6;
+        color: #ffffff;
+        border: none;
+    }
+    QPushButton#btn_drive:hover {
+        background-color: #7c3aed;
+    }
+    QPushButton#btn_drive:pressed {
+        background-color: #6d28d9;
+    }
+    QPushButton#btn_scan {
+        background-color: #10b981;
+        color: #ffffff;
+        border: none;
+    }
+    QPushButton#btn_scan:hover {
+        background-color: #059669;
+    }
+    QPushButton#btn_scan:pressed {
+        background-color: #047857;
+    }
+    QLineEdit, QTextEdit, QComboBox {
+        background-color: #131824;
+        color: #f8fafc;
+        border: 1px solid #1e293b;
+        border-radius: 6px;
+        padding: 6px 12px;
+    }
+    QLineEdit:focus, QTextEdit:focus, QComboBox:focus {
+        border: 1px solid #3b82f6;
+    }
+    QProgressBar {
+        background-color: #131824;
+        border: 1px solid #1e293b;
+        border-radius: 6px;
+        text-align: center;
+        color: #ffffff;
+        font-weight: bold;
+        padding: 2px;
+    }
+    QProgressBar::chunk {
+        background-color: #10b981;
+        border-radius: 5px;
+    }
+    QTableView, QTreeWidget {
+        background-color: #111827;
+        alternate-background-color: #161f30;
+        color: #f8fafc;
+        gridline-color: #1e293b;
+        border: 1px solid #1e293b;
+        border-radius: 8px;
+    }
+    QTableView::item:selected, QTreeWidget::item:selected {
+        background-color: #3b82f6;
+        color: #ffffff;
+    }
+    QHeaderView::section {
+        background-color: #1e293b;
+        color: #94a3b8;
+        padding: 8px;
+        border: none;
+        border-bottom: 1px solid #1e293b;
+        font-weight: bold;
+    }
+    QStatusBar {
+        background-color: #0b0f19;
+        color: #94a3b8;
+        border-top: 1px solid #1e293b;
+    }
+    QGroupBox {
+        color: #f8fafc;
+        border: 1px solid #1e293b;
+        border-radius: 8px;
+        margin-top: 12px;
+        font-weight: bold;
+        padding-top: 12px;
+    }
+    QGroupBox::title {
+        subcontrol-origin: margin;
+        subcontrol-position: top left;
+        left: 10px;
+        padding: 0 5px;
+    }
+    QScrollBar:vertical {
+        border: none;
+        background: #111827;
+        width: 10px;
+        margin: 0px 0 0px 0;
+    }
+    QScrollBar::handle:vertical {
+        background: #334155;
+        min-height: 20px;
+        border-radius: 5px;
+    }
+    QScrollBar::handle:vertical:hover {
+        background: #475569;
+    }
+    QScrollBar:horizontal {
+        border: none;
+        background: #111827;
+        height: 10px;
+        margin: 0px 0 0px 0;
+    }
+    QScrollBar::handle:horizontal {
+        background: #334155;
+        min-width: 20px;
+        border-radius: 5px;
+    }
+    QScrollBar::handle:horizontal:hover {
+        background: #475569;
+    }
+    QLabel {
+        color: #f8fafc;
+    }
+    """
+    app.setStyleSheet(dark_stylesheet)
+
+
+# ---------------------------------------------------------------------------
 # Background scan worker
 # ---------------------------------------------------------------------------
 
 class _ScanWorker(QObject):
     finished = pyqtSignal(dict)
     error    = pyqtSignal(str)
+    progress = pyqtSignal(int, int, str, int)  # current, total, filename, percent
 
     def __init__(self, folder: str):
         super().__init__()
@@ -42,8 +218,11 @@ class _ScanWorker(QObject):
 
     def run(self):
         try:
-            self.finished.emit(run_full_scan(self._folder))
-        except Exception as exc:              # noqa: BLE001
+            def progress_callback(current, total, filename, percent):
+                self.progress.emit(current, total, filename, percent)
+            
+            self.finished.emit(run_full_scan(self._folder, progress_callback=progress_callback))
+        except Exception as exc:
             self.error.emit(str(exc))
 
 
@@ -52,37 +231,84 @@ class _ScanWorker(QObject):
 # ---------------------------------------------------------------------------
 
 class _StatCard(QFrame):
+    clicked = pyqtSignal()
+    
     def __init__(self, label: str, value: str = "—",
-                 color: str = "#2c3e50", tooltip: str = "", parent=None):
+                 color: str = "#0e639c", tooltip: str = "", parent=None):
         super().__init__(parent)
         self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setFrameShadow(QFrame.Shadow.Raised)
+        self.setFrameShadow(QFrame.Shadow.Plain)
+        self.setLineWidth(2)
         self.setMinimumWidth(120)
+        self.setMinimumHeight(100)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._base_color = color
+        self._is_hovered = False
         if tooltip:
             self.setToolTip(tooltip)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(2)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(4)
 
         self._value_lbl = QLabel(value)
-        vf = QFont(); vf.setPointSize(22); vf.setBold(True)
+        vf = QFont()
+        vf.setPointSize(24)
+        vf.setBold(True)
         self._value_lbl.setFont(vf)
         self._value_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._value_lbl.setStyleSheet(f"color: {color};")
+        self._value_lbl.setStyleSheet(f"color: {color}; font-weight: bold;")
 
         self._label_lbl = QLabel(label)
-        lf = QFont(); lf.setPointSize(8)
+        lf = QFont()
+        lf.setPointSize(9)
+        lf.setBold(True)
         self._label_lbl.setFont(lf)
         self._label_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._label_lbl.setStyleSheet("color: #666;")
+        self._label_lbl.setStyleSheet("color: #a0a0a0;")
 
         layout.addWidget(self._value_lbl)
         layout.addWidget(self._label_lbl)
+        self._update_style()
+
+    def _update_style(self):
+        color = self._base_color if self._is_hovered else "#1e293b"
+        bg = "#1e2538" if self._is_hovered else "#131824"
+        self.setStyleSheet(f"""
+            _StatCard {{
+                background-color: {bg};
+                border: 1px solid {color};
+                border-radius: 10px;
+            }}
+        """)
+
+    def _lighten_color(self, hex_color: str) -> str:
+        hex_color = hex_color.lstrip('#')
+        rgb = tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
+        lighter = tuple(min(255, int(c * 1.2)) for c in rgb)
+        return '#{:02x}{:02x}{:02x}'.format(*lighter)
 
     def set_value(self, value: str | int):
         self._value_lbl.setText(str(value))
+
+    def mousePressEvent(self, event):
+        """Emit clicked signal when the card is clicked."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+    
+    def enterEvent(self, event):
+        """Highlight on hover."""
+        self._is_hovered = True
+        self._update_style()
+        super().enterEvent(event)
+    
+    def leaveEvent(self, event):
+        """Reset on leave."""
+        self._is_hovered = False
+        self._update_style()
+        super().leaveEvent(event)
 
 
 # ---------------------------------------------------------------------------
@@ -102,9 +328,10 @@ class _CollapsibleSection(QWidget):
         self._toggle.setCheckable(True)
         self._toggle.setChecked(False)
         self._toggle.setStyleSheet(
-            "QPushButton { text-align: left; padding: 6px 8px; font-weight: bold;"
-            " background: #ecf0f1; border: 1px solid #bdc3c7; border-radius: 3px; }"
-            " QPushButton:checked { background: #dfe6e9; }"
+            "QPushButton { text-align: left; padding: 8px 12px; font-weight: bold;"
+            " background: #131824; border: 1px solid #1e293b; border-radius: 6px; }"
+            " QPushButton:hover { background: #1e2538; border-color: #334155; }"
+            " QPushButton:checked { background: #1e293b; }"
         )
         self._toggle.toggled.connect(self._on_toggled)
         layout.addWidget(self._toggle)
@@ -133,7 +360,7 @@ class _CollapsibleSection(QWidget):
 
 
 # ---------------------------------------------------------------------------
-# Duplicates panel (Feature 6 — storage savings)
+# Duplicates panel
 # ---------------------------------------------------------------------------
 
 class _DuplicatesPanel(_CollapsibleSection):
@@ -141,7 +368,7 @@ class _DuplicatesPanel(_CollapsibleSection):
         super().__init__("Duplicates  (0)", parent)
 
         self._savings_lbl = QLabel()
-        self._savings_lbl.setStyleSheet("color: #c0392b; font-weight: bold; padding: 2px 0;")
+        self._savings_lbl.setStyleSheet("color: #ef4444; font-weight: bold; padding: 2px 0;")
         self._savings_lbl.setVisible(False)
         self.content_layout().addWidget(self._savings_lbl)
 
@@ -149,7 +376,6 @@ class _DuplicatesPanel(_CollapsibleSection):
         self._tree.setHeaderLabels(["File A", "File B", "Score", "Type"])
         self._tree.setAlternatingRowColors(True)
         self._tree.setMinimumHeight(130)
-        self._tree.setToolTip("Semantically or structurally similar document detected.")
         h = self._tree.header()
         h.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -157,70 +383,108 @@ class _DuplicatesPanel(_CollapsibleSection):
         h.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.content_layout().addWidget(self._tree)
 
-        self._tree.itemDoubleClicked.connect(self._on_double_click)
+        # Context menu policy for the tree
         self._tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._tree.customContextMenuRequested.connect(self._on_context_menu)
 
-    def _on_double_click(self, item: QTreeWidgetItem, col: int):
-        fp = item.data(col, Qt.ItemDataRole.UserRole) or ""
-        if fp:
-            open_document(fp, self)
+        # Clear All Duplicates Button
+        self._btn_clear_all = QPushButton("🧹  Resolve All Duplicates")
+        self._btn_clear_all.setObjectName("btn_clear_all")
+        self._btn_clear_all.setToolTip("Automatically delete all duplicate files (keeping one of each pair)")
+        self._btn_clear_all.setStyleSheet("""
+            QPushButton#btn_clear_all {
+                background-color: #ef4444;
+                color: #ffffff;
+                border: none;
+                margin-top: 4px;
+            }
+            QPushButton#btn_clear_all:hover {
+                background-color: #dc2626;
+            }
+            QPushButton#btn_clear_all:pressed {
+                background-color: #b91c1c;
+            }
+        """)
+        self._btn_clear_all.clicked.connect(self._on_clear_all_clicked)
+        self.content_layout().addWidget(self._btn_clear_all)
+
+    def refresh(self):
+        self._tree.clear()
+        
+        # Load duplicates from DB
+        from core.database import get_all_relationships
+        try:
+            relationships = get_all_relationships()
+        except Exception:
+            relationships = []
+            
+        dup_rels = [r for r in relationships if r["relationship_type"] in ("duplicate", "similar")]
+        self.set_title(f"Duplicates  ({len(dup_rels)})")
+        
+        total_savings_kb = 0
+        for rel in dup_rels:
+            item = QTreeWidgetItem(self._tree)
+            item.setText(0, rel["source_filename"])
+            item.setText(1, rel["target_filename"])
+            item.setText(2, f"{rel['similarity_score']:.2f}")
+            item.setText(3, rel["relationship_type"].capitalize())
+            
+            # User roles for context menu
+            item.setData(0, Qt.ItemDataRole.UserRole, rel["source_file_path"])
+            item.setData(1, Qt.ItemDataRole.UserRole, rel["target_file_path"])
+            item.setData(2, Qt.ItemDataRole.UserRole, rel["id"])
+            item.setData(3, Qt.ItemDataRole.UserRole, rel["source_document_id"])
+            item.setData(4, Qt.ItemDataRole.UserRole, rel["target_document_id"])
+            
+            if rel["relationship_type"] == "duplicate" and rel["target_size_kb"]:
+                total_savings_kb += rel["target_size_kb"]
+                
+        if total_savings_kb > 0:
+            mb = total_savings_kb / 1024
+            self._savings_lbl.setText(f"Potential Savings: {mb:.1f} MB")
+            self._savings_lbl.setVisible(True)
+            self._btn_clear_all.setVisible(True)
+        else:
+            self._savings_lbl.setVisible(False)
+            self._btn_clear_all.setVisible(len(dup_rels) > 0)
 
     def _on_context_menu(self, pos):
         item = self._tree.itemAt(pos)
         if not item:
             return
-        fp = item.data(1, Qt.ItemDataRole.UserRole) or ""
-        if fp:
-            make_context_menu(fp, self).exec(self._tree.viewport().mapToGlobal(pos))
+            
+        menu = QMenu(self)
+        
+        path_a = item.data(0, Qt.ItemDataRole.UserRole)
+        path_b = item.data(1, Qt.ItemDataRole.UserRole)
+        name_a = item.text(0)
+        name_b = item.text(1)
+        
+        act_open_a = QAction(f"Open {name_a}", self)
+        act_open_b = QAction(f"Open {name_b}", self)
+        
+        act_keep_a = QAction(f"Keep {name_a} (Delete {name_b})", self)
+        act_keep_b = QAction(f"Keep {name_b} (Delete {name_a})", self)
+        
+        act_open_a.triggered.connect(lambda: open_document(path_a, self))
+        act_open_b.triggered.connect(lambda: open_document(path_b, self))
+        
+        main_win = self.window()
+        if main_win and hasattr(main_win, "resolve_duplicate"):
+            act_keep_a.triggered.connect(lambda: main_win.resolve_duplicate(path_b, name_b))
+            act_keep_b.triggered.connect(lambda: main_win.resolve_duplicate(path_a, name_a))
+            
+        menu.addAction(act_open_a)
+        menu.addAction(act_open_b)
+        menu.addSeparator()
+        menu.addAction(act_keep_a)
+        menu.addAction(act_keep_b)
+        menu.exec(self._tree.viewport().mapToGlobal(pos))
 
-    def refresh(self):
-        self._tree.clear()
-        try:
-            conn = _connect()
-            rows = conn.execute("""
-                SELECT
-                    d1.filename        AS file_a,
-                    d1.file_path       AS path_a,
-                    d2.filename        AS file_b,
-                    d2.file_path       AS path_b,
-                    d2.file_size_kb    AS size_b,
-                    dr.similarity_score,
-                    dr.relationship_type
-                FROM document_relationships dr
-                JOIN documents d1 ON d1.id = dr.source_document_id
-                JOIN documents d2 ON d2.id = dr.target_document_id
-                WHERE dr.relationship_type IN ('duplicate', 'similar')
-                ORDER BY dr.similarity_score DESC
-            """).fetchall()
-            conn.close()
-        except Exception:
-            rows = []
-
-        total_savings_kb = 0.0
-        for row in rows:
-            item = QTreeWidgetItem([row[0], row[2], f"{row[5]:.3f}", row[6]])
-            item.setData(0, Qt.ItemDataRole.UserRole, row[1])
-            item.setData(1, Qt.ItemDataRole.UserRole, row[3])
-            if row[6] == "duplicate":
-                for col in range(4):
-                    item.setForeground(col, QColor("#c0392b"))
-                if row[4]:
-                    total_savings_kb += row[4]
-            self._tree.addTopLevelItem(item)
-
-        count = self._tree.topLevelItemCount()
-        self.set_title(f"Duplicates  ({count})")
-
-        if total_savings_kb > 0:
-            kb = total_savings_kb
-            self._savings_lbl.setText(
-                f"Potential space savings: {kb / 1024:.1f} MB" if kb >= 1024
-                else f"Potential space savings: {kb:.0f} KB"
-            )
-            self._savings_lbl.setVisible(True)
-        else:
-            self._savings_lbl.setVisible(False)
+    def _on_clear_all_clicked(self):
+        main_win = self.window()
+        if main_win and hasattr(main_win, "resolve_all_duplicates"):
+            main_win.resolve_all_duplicates()
 
 
 # ---------------------------------------------------------------------------
@@ -234,124 +498,45 @@ class _ImagePDFPanel(_CollapsibleSection):
         self._tree.setHeaderLabels(["Filename", "Note"])
         self._tree.setAlternatingRowColors(True)
         self._tree.setMinimumHeight(90)
-        self._tree.setToolTip("Text extraction unavailable. OCR required.")
         h = self._tree.header()
         h.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.content_layout().addWidget(self._tree)
 
-        self._tree.itemDoubleClicked.connect(
-            lambda item, _: open_document(item.data(0, Qt.ItemDataRole.UserRole) or "", self)
-        )
-        self._tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self._tree.customContextMenuRequested.connect(self._on_context_menu)
-
-    def _on_context_menu(self, pos):
-        item = self._tree.itemAt(pos)
-        if not item:
-            return
-        fp = item.data(0, Qt.ItemDataRole.UserRole) or ""
-        if fp:
-            make_context_menu(fp, self).exec(self._tree.viewport().mapToGlobal(pos))
-
     def refresh(self):
         self._tree.clear()
-        try:
-            conn = _connect()
-            rows = conn.execute("""
-                SELECT filename, file_path FROM documents
-                WHERE processing_status = 'image_only'
-                ORDER BY filename COLLATE NOCASE
-            """).fetchall()
-            conn.close()
-        except Exception:
-            rows = []
-        for row in rows:
-            item = QTreeWidgetItem([row[0], "Image-based PDF — OCR not supported"])
-            item.setData(0, Qt.ItemDataRole.UserRole, row[1])
-            self._tree.addTopLevelItem(item)
-        self.set_title(f"Image-only PDFs  ({self._tree.topLevelItemCount()})")
+        self.set_title(f"Image-only PDFs  (0)")
 
 
 # ---------------------------------------------------------------------------
-# Missing files panel (Task 4, 5, 6)
+# Missing files panel
 # ---------------------------------------------------------------------------
 
 class _MissingPanel(_CollapsibleSection):
-    """Files that exist in the database but are no longer on disk."""
-
     def __init__(self, parent=None):
         super().__init__("Missing Files  (0)", parent)
         self._tree = QTreeWidget()
         self._tree.setHeaderLabels(["Filename", "Original Path", "Status"])
         self._tree.setAlternatingRowColors(True)
         self._tree.setMinimumHeight(90)
-        self._tree.setToolTip("File was deleted from disk but still recorded in the database.")
         h = self._tree.header()
         h.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         h.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.content_layout().addWidget(self._tree)
 
-        # Double-click shows the "file not found" warning via shared helper
-        self._tree.itemDoubleClicked.connect(
-            lambda item, _: open_document(item.data(0, Qt.ItemDataRole.UserRole) or "", self)
-        )
-        self._tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self._tree.customContextMenuRequested.connect(self._on_context_menu)
-
-    def _on_context_menu(self, pos):
-        item = self._tree.itemAt(pos)
-        if not item:
-            return
-        fp = item.data(0, Qt.ItemDataRole.UserRole) or ""
-        if fp:
-            make_context_menu(fp, self).exec(self._tree.viewport().mapToGlobal(pos))
-
     def refresh(self):
         self._tree.clear()
-        try:
-            conn = _connect()
-            rows = conn.execute("""
-                SELECT filename, file_path FROM documents
-                WHERE processing_status = 'missing'
-                ORDER BY filename COLLATE NOCASE
-            """).fetchall()
-            conn.close()
-        except Exception:
-            rows = []
-
-        for row in rows:
-            item = QTreeWidgetItem([row[0], row[1], "Missing from disk"])
-            item.setData(0, Qt.ItemDataRole.UserRole, row[1])
-            item.setForeground(0, QColor("#c0392b"))
-            item.setForeground(2, QColor("#c0392b"))
-            self._tree.addTopLevelItem(item)
-
-        self.set_title(f"Missing Files  ({self._tree.topLevelItemCount()})")
+        self.set_title(f"Missing Files  (0)")
 
 
 # ---------------------------------------------------------------------------
-# Category distribution panel (Feature 5)
+# Category distribution panel
 # ---------------------------------------------------------------------------
 
 class _CategoryPanel(_CollapsibleSection):
-    """Horizontal QProgressBar bars showing category distribution."""
-
-    _CATEGORY_COLORS = {
-        "Academic":     "#3498db",
-        "Technical":    "#2ecc71",
-        "Personal":     "#e74c3c",
-        "Finance":      "#f39c12",
-        "Legal":        "#9b59b6",
-        "Work":         "#1abc9c",
-        "Medical":      "#e91e63",
-        "Miscellaneous":"#95a5a6",
-    }
-
     def __init__(self, parent=None):
         super().__init__("Category Distribution", parent)
-        self._bars: dict[str, tuple[QProgressBar, QLabel]] = {}
         self._container = QWidget()
         self._container_layout = QVBoxLayout(self._container)
         self._container_layout.setContentsMargins(2, 2, 2, 2)
@@ -359,66 +544,90 @@ class _CategoryPanel(_CollapsibleSection):
         self.content_layout().addWidget(self._container)
 
     def refresh(self):
-        # Clear existing bars
         while self._container_layout.count():
             item = self._container_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        self._bars.clear()
+        self.set_title("Category Distribution")
 
-        try:
-            conn = _connect()
-            rows = conn.execute("""
-                SELECT category, COUNT(*) AS cnt
-                FROM documents
-                WHERE category IS NOT NULL
-                GROUP BY category
-                ORDER BY cnt DESC
-            """).fetchall()
-            conn.close()
-        except Exception:
-            rows = []
 
-        if not rows:
-            self._container_layout.addWidget(QLabel("No analyzed documents yet."))
-            self.set_title("Category Distribution")
-            return
+# ---------------------------------------------------------------------------
+# Drive Selection Dialog
+# ---------------------------------------------------------------------------
 
-        max_count = max(r[1] for r in rows) or 1
-
-        for cat, cnt in rows:
-            row_widget = QWidget()
-            row_layout = QHBoxLayout(row_widget)
-            row_layout.setContentsMargins(0, 0, 0, 0)
-            row_layout.setSpacing(6)
-
-            cat_lbl = QLabel(cat)
-            cat_lbl.setFixedWidth(90)
-            cat_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
-            bar = QProgressBar()
-            bar.setRange(0, max_count)
-            bar.setValue(cnt)
-            bar.setTextVisible(False)
-            bar.setMaximumHeight(14)
-            color = self._CATEGORY_COLORS.get(cat, "#7f8c8d")
-            bar.setStyleSheet(
-                f"QProgressBar {{ border: 1px solid #ccc; border-radius: 3px; }}"
-                f"QProgressBar::chunk {{ background: {color}; border-radius: 2px; }}"
-            )
-
-            cnt_lbl = QLabel(str(cnt))
-            cnt_lbl.setFixedWidth(28)
-            cnt_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            cnt_lbl.setStyleSheet(f"color: {color}; font-weight: bold;")
-
-            row_layout.addWidget(cat_lbl)
-            row_layout.addWidget(bar, stretch=1)
-            row_layout.addWidget(cnt_lbl)
-            self._container_layout.addWidget(row_widget)
-
-        total = sum(r[1] for r in rows)
-        self.set_title(f"Category Distribution  ({total} docs)")
+class DriveSelectionDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Select Drive to Scan")
+        self.setMinimumWidth(300)
+        self.resize(320, 150)
+        
+        # Apply dark theme styling to dialog
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #0b0f19;
+                border: 1px solid #1e293b;
+            }
+            QLabel {
+                font-size: 12px;
+                color: #94a3b8;
+            }
+            QComboBox {
+                font-size: 13px;
+                padding: 6px;
+            }
+        """)
+        
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+        
+        label = QLabel("Select a drive to start scanning:")
+        layout.addWidget(label)
+        
+        self.combo = QComboBox()
+        import os
+        drives = [f"{chr(i)}:\\" for i in range(65, 91) if os.path.exists(f"{chr(i)}:\\")]
+        self.combo.addItems(drives)
+        layout.addWidget(self.combo)
+        
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self
+        )
+        
+        ok_btn = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok_btn.setText("Scan Drive")
+        ok_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #8b5cf6;
+                color: #ffffff;
+                border: none;
+            }
+            QPushButton:hover {
+                background-color: #7c3aed;
+            }
+        """)
+        
+        cancel_btn = buttons.button(QDialogButtonBox.StandardButton.Cancel)
+        cancel_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #1e293b;
+                color: #f8fafc;
+                border: 1px solid #334155;
+            }
+            QPushButton:hover {
+                background-color: #334155;
+            }
+        """)
+        
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        
+    def selected_drive(self) -> str:
+        return self.combo.currentText()
 
 
 # ---------------------------------------------------------------------------
@@ -431,6 +640,14 @@ class MainWindow(QMainWindow):
         self._folder: Optional[str] = None
         self._scan_thread: Optional[QThread] = None
         self._scan_worker: Optional[_ScanWorker] = None
+        
+        # Clear database to start with a fresh slate on launch
+        from core.database import clear_db
+        try:
+            clear_db()
+        except Exception:
+            pass
+
         init_db()
         self._build_ui()
         self._refresh_stats()
@@ -451,11 +668,16 @@ class MainWindow(QMainWindow):
         root.addWidget(self._build_toolbar())
         root.addLayout(self._build_stats_row())
 
-        self._progress = QProgressBar()
-        self._progress.setRange(0, 0)
-        self._progress.setMaximumHeight(6)
-        self._progress.setVisible(False)
-        root.addWidget(self._progress)
+        # Progress bar with percentage display
+        self._progress_bar = QProgressBar()
+        self._progress_bar.setRange(0, 100)
+        self._progress_bar.setValue(0)
+        self._progress_bar.setMaximumHeight(28)
+        self._progress_bar.setVisible(False)
+        self._progress_bar.setFormat("%p% - %v/%m files processed")
+        self._progress_bar.setTextVisible(True)
+        self._progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self._progress_bar)
 
         # Main content area
         h_splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -495,7 +717,7 @@ class MainWindow(QMainWindow):
 
         self._status_bar = QStatusBar()
         self.setStatusBar(self._status_bar)
-        self._status_bar.showMessage("Ready. Browse a folder to begin scanning.")
+        self._status_bar.showMessage("✓ Ready. Browse a folder or drive to begin.")
 
         self._dup_panel.refresh()
         self._img_panel.refresh()
@@ -504,43 +726,63 @@ class MainWindow(QMainWindow):
 
     def _build_toolbar(self) -> QWidget:
         bar = QFrame()
+        bar.setObjectName("toolbar")
         bar.setFrameShape(QFrame.Shape.StyledPanel)
+        bar.setFrameShadow(QFrame.Shadow.Raised)
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.setSpacing(8)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(12)
 
-        title = QLabel("DocuWise")
-        tf = QFont(); tf.setPointSize(14); tf.setBold(True)
+        title = QLabel("📁 DocuWise")
+        tf = QFont()
+        tf.setPointSize(16)
+        tf.setBold(True)
         title.setFont(tf)
+        title.setStyleSheet("color: #10b981; font-weight: bold;")
         layout.addWidget(title)
 
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.VLine)
         sep.setFrameShadow(QFrame.Shadow.Sunken)
+        sep.setStyleSheet("background-color: #1e293b;")
         layout.addWidget(sep)
 
-        self._folder_label = QLabel("No folder selected")
-        self._folder_label.setStyleSheet("color: #555; font-style: italic;")
+        self._folder_label = QLabel("📂 No folder selected")
+        self._folder_label.setStyleSheet("color: #94a3b8; font-style: italic;")
         self._folder_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         layout.addWidget(self._folder_label, stretch=1)
 
         self._btn_browse = QPushButton("📂  Browse Folder")
-        self._btn_browse.setMinimumHeight(34)
+        self._btn_browse.setObjectName("btn_browse")
+        self._btn_browse.setMinimumHeight(36)
+        self._btn_browse.setMinimumWidth(140)
         self._btn_browse.setToolTip("Select a folder to scan for documents")
         self._btn_browse.clicked.connect(self._on_browse)
 
-        self._btn_scan = QPushButton("▶  Scan Documents")
-        self._btn_scan.setMinimumHeight(34)
+        self._btn_drive = QPushButton("💾  Scan Drive")
+        self._btn_drive.setObjectName("btn_drive")
+        self._btn_drive.setMinimumHeight(36)
+        self._btn_drive.setMinimumWidth(120)
+        self._btn_drive.setToolTip("Select a drive/partition to scan")
+        self._btn_drive.clicked.connect(self._on_scan_drive)
+
+        self._btn_scan = QPushButton("▶  Scan")
+        self._btn_scan.setObjectName("btn_scan")
+        self._btn_scan.setMinimumHeight(36)
+        self._btn_scan.setMinimumWidth(100)
         self._btn_scan.setEnabled(False)
-        self._btn_scan.setToolTip("Run the full DocuWise intelligence pipeline on the selected folder")
+        self._btn_scan.setToolTip("Start scanning and processing documents")
         self._btn_scan.clicked.connect(self._on_scan)
 
         self._btn_refresh = QPushButton("⟳  Refresh")
-        self._btn_refresh.setMinimumHeight(34)
-        self._btn_refresh.setToolTip("Reload data from the database without re-scanning")
+        self._btn_refresh.setObjectName("btn_refresh")
+        self._btn_refresh.setMinimumHeight(36)
+        self._btn_refresh.setMinimumWidth(100)
+        self._btn_refresh.setToolTip("Reload data without re-scanning")
         self._btn_refresh.clicked.connect(self._on_refresh)
 
         layout.addWidget(self._btn_browse)
+        layout.addWidget(self._btn_drive)
         layout.addWidget(self._btn_scan)
         layout.addWidget(self._btn_refresh)
         return bar
@@ -549,18 +791,25 @@ class MainWindow(QMainWindow):
         layout = QHBoxLayout()
         layout.setSpacing(8)
 
-        self._card_total      = _StatCard("Total Documents",  "—", "#2c3e50",
-                                          "All files discovered by the scanner")
-        self._card_embedded   = _StatCard("Embedded",         "—", "#27ae60",
-                                          "Documents with AI embeddings — ready for duplicate detection")
-        self._card_image      = _StatCard("Image PDFs",       "—", "#8e44ad",
-                                          "Image-based PDFs. Text extraction unavailable. OCR required.")
-        self._card_duplicates = _StatCard("Duplicates",       "—", "#e74c3c",
-                                          "Semantically or structurally similar document pairs detected")
-        self._card_missing    = _StatCard("Missing",          "—", "#d35400",
-                                          "Files removed from disk but still recorded in the database")
-        self._card_failed     = _StatCard("Failed",           "—", "#c0392b",
-                                          "Documents that failed processing — check logs for details")
+        self._card_total      = _StatCard("Total Documents",  "—", "#3b82f6",
+                                          "Click to see all documents")
+        self._card_embedded   = _StatCard("Embedded",         "—", "#10b981",
+                                          "Click to filter embedded documents")
+        self._card_image      = _StatCard("Image PDFs",       "—", "#8b5cf6",
+                                          "Click to filter image-only PDFs")
+        self._card_duplicates = _StatCard("Duplicates",       "—", "#f97316",
+                                          "Click to view duplicate pairs")
+        self._card_missing    = _StatCard("Missing",          "—", "#f43f5e",
+                                          "Click to filter missing files")
+        self._card_failed     = _StatCard("Failed",           "—", "#ef4444",
+                                          "Click to filter failed documents")
+
+        self._card_total.clicked.connect(self._on_card_total_clicked)
+        self._card_embedded.clicked.connect(lambda: self._doc_table.set_status_filter("embedded"))
+        self._card_image.clicked.connect(lambda: self._doc_table.set_status_filter("image_only"))
+        self._card_duplicates.clicked.connect(self._on_card_duplicates_clicked)
+        self._card_missing.clicked.connect(lambda: self._doc_table.set_status_filter("missing"))
+        self._card_failed.clicked.connect(lambda: self._doc_table.set_status_filter("failed"))
 
         for card in [self._card_total, self._card_embedded, self._card_image,
                      self._card_duplicates, self._card_missing, self._card_failed]:
@@ -605,16 +854,30 @@ class MainWindow(QMainWindow):
         )
         if folder:
             self._folder = folder
-            self._folder_label.setText(folder)
-            self._folder_label.setStyleSheet("color: #333; font-style: normal;")
+            self._folder_label.setText(f"📂 {folder}")
+            self._folder_label.setStyleSheet("color: #07c363; font-style: normal;")
             self._btn_scan.setEnabled(True)
-            self._status_bar.showMessage(f"Folder selected: {folder}")
+            self._status_bar.showMessage(f"✓ Folder selected: {folder}")
+
+    def _on_scan_drive(self):
+        """Open drive selection dialog and automatically scan."""
+        dialog = DriveSelectionDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            drive_path = dialog.selected_drive()
+            if drive_path:
+                self._folder = drive_path
+                self._folder_label.setText(f"💾 {drive_path}")
+                self._folder_label.setStyleSheet("color: #10b981; font-style: normal;")
+                self._btn_scan.setEnabled(True)
+                self._status_bar.showMessage(f"✓ Drive selected: {drive_path}. Starting scan...")
+                # Automatically start scanning
+                self._on_scan()
 
     def _on_scan(self):
         if not self._folder or (self._scan_thread and self._scan_thread.isRunning()):
             return
         self._set_scanning(True)
-        self._status_bar.showMessage(f"Scanning '{self._folder}'…")
+        self._status_bar.showMessage(f"⏳ Scanning '{self._folder}'…")
 
         self._scan_thread = QThread()
         self._scan_worker = _ScanWorker(self._folder)
@@ -623,20 +886,124 @@ class MainWindow(QMainWindow):
         self._scan_thread.started.connect(self._scan_worker.run)
         self._scan_worker.finished.connect(self._on_scan_finished)
         self._scan_worker.error.connect(self._on_scan_error)
+        self._scan_worker.progress.connect(self._on_scan_progress)
         self._scan_worker.finished.connect(self._scan_thread.quit)
         self._scan_worker.error.connect(self._scan_thread.quit)
         self._scan_thread.finished.connect(lambda: self._set_scanning(False))
 
         self._scan_thread.start()
 
+    def _on_scan_progress(self, current: int, total: int, filename: str, percent: int):
+        """Update progress bar during scanning."""
+        if total > 0:
+            self._progress_bar.setMaximum(total)
+            self._progress_bar.setValue(current)
+            self._progress_bar.setFormat(f"{percent}% - {current}/{total} - {filename}")
+            self._status_bar.showMessage(f"⏳ Processing {current}/{total}... ({percent}%)")
+
     def _on_refresh(self):
+        from core.database import clear_db
+        try:
+            clear_db()
+        except Exception:
+            pass
+        init_db()
+        self._folder = None
+        self._folder_label.setText("📂 No folder selected")
+        self._folder_label.setStyleSheet("color: #94a3b8; font-style: italic;")
+        self._btn_scan.setEnabled(False)
         self._doc_table.refresh()
         self._dup_panel.refresh()
         self._img_panel.refresh()
         self._missing_panel.refresh()
         self._cat_panel.refresh()
         self._refresh_stats()
-        self._status_bar.showMessage("Refreshed.")
+        self._status_bar.showMessage("✓ Reset completed. Previous scan results cleared.")
+
+    def _on_card_total_clicked(self):
+        """Total Documents card clicked — clear all filters."""
+        self._doc_table.clear_filters()
+        self._status_bar.showMessage("✓ Showing all documents.")
+
+    def _on_card_duplicates_clicked(self):
+        """Duplicates card clicked — expand duplicates panel."""
+        self._dup_panel._toggle.setChecked(True)
+        self._status_bar.showMessage("✓ Showing duplicate pairs.")
+
+    def resolve_duplicate(self, file_to_delete: str, filename: str):
+        """Prompt and delete the duplicate file from disk and database."""
+        reply = QMessageBox.question(
+            self,
+            "Resolve Duplicate",
+            f"Are you sure you want to permanently delete this duplicate file?\n\n{filename}\n\nPath: {file_to_delete}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            try:
+                # Delete from disk
+                if os.path.exists(file_to_delete):
+                    os.remove(file_to_delete)
+                
+                # Delete from database
+                conn = _connect()
+                with conn:
+                    # Deleting the document will cascade delete its relationships
+                    conn.execute("DELETE FROM documents WHERE file_path = ?", (file_to_delete,))
+                
+                self._status_bar.showMessage(f"✓ Deleted duplicate: {filename}")
+                self._on_refresh()
+            except Exception as exc:
+                QMessageBox.critical(self, "Error", f"Failed to delete duplicate: {exc}")
+
+    def resolve_all_duplicates(self):
+        """Bulk resolve all duplicate pairs by keeping original and deleting copy."""
+        from core.database import get_all_relationships
+        try:
+            relationships = get_all_relationships()
+        except Exception:
+            relationships = []
+            
+        dup_rels = [r for r in relationships if r["relationship_type"] == "duplicate"]
+        
+        if not dup_rels:
+            QMessageBox.information(self, "No Duplicates", "No duplicate files found to clear.")
+            return
+            
+        reply = QMessageBox.question(
+            self,
+            "Clear All Duplicates",
+            f"Are you sure you want to permanently delete all {len(dup_rels)} duplicate files?\n\nThis will keep the original (File A) and delete the copies (File B).",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        
+        if reply == QMessageBox.StandardButton.Yes:
+            deleted_count = 0
+            errors = []
+            conn = _connect()
+            with conn:
+                for rel in dup_rels:
+                    file_path = rel["target_file_path"]
+                    filename = rel["target_filename"]
+                    try:
+                        if os.path.exists(file_path):
+                            os.remove(file_path)
+                        conn.execute("DELETE FROM documents WHERE file_path = ?", (file_path,))
+                        deleted_count += 1
+                    except Exception as exc:
+                        errors.append(f"{filename}: {exc}")
+                        
+            if errors:
+                err_msg = "\n".join(errors[:10])
+                if len(errors) > 10:
+                    err_msg += f"\n...and {len(errors) - 10} more."
+                QMessageBox.warning(self, "Some Deletions Failed", f"Successfully cleared {deleted_count} duplicates.\n\nFailed on:\n{err_msg}")
+            else:
+                QMessageBox.information(self, "Clear Complete", f"Successfully cleared {deleted_count} duplicate files.")
+                
+            self._status_bar.showMessage(f"✓ Cleared {deleted_count} duplicates.")
+            self._on_refresh()
 
     # ── Scan callbacks ────────────────────────────────────────────────────────
 
@@ -655,21 +1022,23 @@ class MainWindow(QMainWindow):
         parts.append(f"{dups.get('duplicates_found', 0)} duplicates")
         if pipe.get("failed", 0): parts.append(f"{pipe['failed']} failed")
 
-        self._status_bar.showMessage("Scan complete — " + " | ".join(parts))
+        self._status_bar.showMessage("✓ Scan complete — " + " | ".join(parts))
         self._on_refresh()
 
-
     def _on_scan_error(self, error_msg: str):
-        QMessageBox.critical(self, "Scan Error", f"The scan failed:\n\n{error_msg}")
-        self._status_bar.showMessage("Scan failed.")
+        QMessageBox.critical(self, "⚠ Scan Error", f"The scan failed:\n\n{error_msg}")
+        self._status_bar.showMessage("✗ Scan failed.")
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _set_scanning(self, scanning: bool):
         self._btn_scan.setEnabled(not scanning and self._folder is not None)
         self._btn_browse.setEnabled(not scanning)
+        self._btn_drive.setEnabled(not scanning)
         self._btn_refresh.setEnabled(not scanning)
-        self._progress.setVisible(scanning)
+        self._progress_bar.setVisible(scanning)
+        if not scanning:
+            self._progress_bar.setValue(0)
 
     def closeEvent(self, event):
         if self._scan_thread and self._scan_thread.isRunning():

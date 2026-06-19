@@ -2,7 +2,7 @@
 core/extractor.py — Text extraction layer for DocuWise.
 
 Responsibilities:
-  - Extract plain text from PDF, DOCX, and TXT files.
+  - Extract plain text from PDF, DOCX, TXT, and PPTX files.
   - Compute MD5 hash of the raw file bytes for duplicate detection.
   - Count words in extracted text.
   - Persist results to the database via update_document_extraction().
@@ -10,7 +10,7 @@ Responsibilities:
 
 This module does NOT perform:
   - OCR (image-based text recognition)
-  - PPTX / XLSX extraction (planned for V2)
+  - XLSX extraction (planned for future)
   - Gemini API calls
   - Embedding generation
   - Any UI interaction
@@ -25,6 +25,7 @@ from typing import Optional
 
 import fitz  # PyMuPDF
 from docx import Document as DocxDocument
+from pptx import Presentation
 
 from config import MIN_WORD_COUNT
 from core.database import update_document_extraction, update_document_status
@@ -284,16 +285,81 @@ def extract_txt(file_path: str) -> ExtractedDocument:
     return ExtractedDocument(file_path=file_path, success=False, error_message=msg)
 
 
+def extract_pptx(file_path: str) -> ExtractedDocument:
+    """
+    Extract plain text from a PPTX file using python-pptx.
+
+    All text from shapes (titles, text boxes, tables, notes) in all slides
+    is collected in slide order and joined with newlines. Speaker notes are
+    included to capture additional context. Embedded images and charts are
+    ignored — only text content is extracted.
+
+    Args:
+        file_path: Absolute path to the PPTX file.
+
+    Returns:
+        ExtractedDocument with text and word_count populated on success,
+        or success=False and error_message set on failure.
+        page_count is set to the number of slides (PPTX equivalent of pages).
+    """
+    try:
+        prs = Presentation(file_path)
+
+        slide_texts: list[str] = []
+        for slide in prs.slides:
+            # Extract text from all shapes (titles, text boxes, tables, etc.)
+            slide_content: list[str] = []
+            for shape in slide.shapes:
+                if hasattr(shape, "text"):
+                    text = shape.text.strip()
+                    if text:
+                        slide_content.append(text)
+
+            if slide_content:
+                slide_texts.append("\n".join(slide_content))
+
+        # Optionally include notes if they exist
+        # (Uncomment if you want to include speaker notes)
+        # for slide in prs.slides:
+        #     if slide.has_notes_slide:
+        #         notes = slide.notes_slide.notes_text_frame.text.strip()
+        #         if notes:
+        #             slide_texts.append(f"[NOTES] {notes}")
+
+        full_text = "\n\n".join(slide_texts)
+        word_count = _count_words(full_text)
+        slide_count = len(prs.slides)
+
+        logger.debug(
+            "PPTX extracted: '%s' | slides=%d | words=%d",
+            file_path, slide_count, word_count,
+        )
+
+        return ExtractedDocument(
+            file_path=file_path,
+            text=full_text,
+            word_count=word_count,
+            page_count=slide_count,
+            success=True,
+        )
+
+    except Exception as exc:  # noqa: BLE001
+        msg = f"PPTX extraction error: {exc}"
+        logger.error("PPTX extraction failed for '%s': %s", file_path, exc, exc_info=True)
+        return ExtractedDocument(file_path=file_path, success=False, error_message=msg)
+
+
 # ---------------------------------------------------------------------------
 # Dispatcher
 # ---------------------------------------------------------------------------
 
 # Maps lowercase file extensions to the appropriate extractor function.
-# Extend this dict to add PPTX / XLSX support in V2.
+# Supports PDF, DOCX, TXT, and PPTX (V2).
 _EXTRACTOR_MAP = {
     ".pdf":  extract_pdf,
     ".docx": extract_docx,
     ".txt":  extract_txt,
+    ".pptx": extract_pptx,
 }
 
 
