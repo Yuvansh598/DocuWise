@@ -179,7 +179,7 @@ def extract_pdf(file_path: str) -> ExtractedDocument:
 
     except Exception as exc:  # noqa: BLE001
         msg = f"Unexpected PDF extraction error: {exc}"
-        logger.error("PDF extraction failed for '%s': %s", file_path, exc, exc_info=True)
+        logger.warning("PDF extraction failed for '%s': %s", file_path, exc)
         return ExtractedDocument(file_path=file_path, success=False, error_message=msg)
 
 
@@ -227,7 +227,7 @@ def extract_docx(file_path: str) -> ExtractedDocument:
 
     except Exception as exc:  # noqa: BLE001
         msg = f"DOCX extraction error: {exc}"
-        logger.error("DOCX extraction failed for '%s': %s", file_path, exc, exc_info=True)
+        logger.warning("DOCX extraction failed for '%s': %s", file_path, exc)
         return ExtractedDocument(file_path=file_path, success=False, error_message=msg)
 
 
@@ -345,7 +345,7 @@ def extract_pptx(file_path: str) -> ExtractedDocument:
 
     except Exception as exc:  # noqa: BLE001
         msg = f"PPTX extraction error: {exc}"
-        logger.error("PPTX extraction failed for '%s': %s", file_path, exc, exc_info=True)
+        logger.warning("PPTX extraction failed for '%s': %s", file_path, exc)
         return ExtractedDocument(file_path=file_path, success=False, error_message=msg)
 
 

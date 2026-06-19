@@ -23,7 +23,7 @@ LLM_TEMPERATURE: float = 0.1
 # 2. NVIDIA NIM CONFIGURATION
 # =============================================================================
 
-NVIDIA_API_KEY: str = os.environ.get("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", "")
+NVIDIA_API_KEY: str = os.environ.get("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", "")
 NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
 NVIDIA_MODEL: str = "meta/llama-3.3-70b-instruct"
 NVIDIA_REQUEST_DELAY_SECONDS: float = 5.0

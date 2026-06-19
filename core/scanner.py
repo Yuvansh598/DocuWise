@@ -60,6 +60,36 @@ _IGNORED_FOLDER_NAMES: frozenset[str] = frozenset({
     ".mypy_cache",
     ".pytest_cache",
     ".tox",
+    # Windows system folders
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "$recycle.bin",
+    "system volume information",
+    "appdata",
+    "local settings",
+    "temp",
+    "tmp",
+    # macOS system folders
+    "system",
+    "library",
+    # Linux system folders
+    "proc",
+    "sys",
+    "dev",
+    "etc",
+    "var",
+    "usr",
+    "bin",
+    "sbin",
+    "lib",
+    "lib64",
+    "boot",
+    "run",
+    "mnt",
+    "media",
+    "srv",
 })
 
 

@@ -73,17 +73,6 @@ def apply_dark_theme(app: QApplication) -> None:
         color: #64748b;
         border-color: #1e293b;
     }
-    QPushButton#btn_browse {
-        background-color: #3b82f6;
-        color: #ffffff;
-        border: none;
-    }
-    QPushButton#btn_browse:hover {
-        background-color: #2563eb;
-    }
-    QPushButton#btn_browse:pressed {
-        background-color: #1d4ed8;
-    }
     QPushButton#btn_drive {
         background-color: #8b5cf6;
         color: #ffffff;
@@ -752,13 +741,6 @@ class MainWindow(QMainWindow):
         self._folder_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         layout.addWidget(self._folder_label, stretch=1)
 
-        self._btn_browse = QPushButton("📂  Browse Folder")
-        self._btn_browse.setObjectName("btn_browse")
-        self._btn_browse.setMinimumHeight(36)
-        self._btn_browse.setMinimumWidth(140)
-        self._btn_browse.setToolTip("Select a folder to scan for documents")
-        self._btn_browse.clicked.connect(self._on_browse)
-
         self._btn_drive = QPushButton("💾  Scan Drive")
         self._btn_drive.setObjectName("btn_drive")
         self._btn_drive.setMinimumHeight(36)
@@ -766,13 +748,13 @@ class MainWindow(QMainWindow):
         self._btn_drive.setToolTip("Select a drive/partition to scan")
         self._btn_drive.clicked.connect(self._on_scan_drive)
 
-        self._btn_scan = QPushButton("▶  Scan")
+        self._btn_scan = QPushButton("▶  Scan Folder")
         self._btn_scan.setObjectName("btn_scan")
         self._btn_scan.setMinimumHeight(36)
-        self._btn_scan.setMinimumWidth(100)
-        self._btn_scan.setEnabled(False)
-        self._btn_scan.setToolTip("Start scanning and processing documents")
-        self._btn_scan.clicked.connect(self._on_scan)
+        self._btn_scan.setMinimumWidth(120)
+        self._btn_scan.setEnabled(True)
+        self._btn_scan.setToolTip("Select a folder and start scanning documents")
+        self._btn_scan.clicked.connect(self._on_scan_folder)
 
         self._btn_refresh = QPushButton("⟳  Refresh")
         self._btn_refresh.setObjectName("btn_refresh")
@@ -781,7 +763,6 @@ class MainWindow(QMainWindow):
         self._btn_refresh.setToolTip("Reload data without re-scanning")
         self._btn_refresh.clicked.connect(self._on_refresh)
 
-        layout.addWidget(self._btn_browse)
         layout.addWidget(self._btn_drive)
         layout.addWidget(self._btn_scan)
         layout.addWidget(self._btn_refresh)
@@ -847,7 +828,7 @@ class MainWindow(QMainWindow):
 
     # ── Actions ───────────────────────────────────────────────────────────────
 
-    def _on_browse(self):
+    def _on_scan_folder(self):
         folder = QFileDialog.getExistingDirectory(
             self, "Select Folder to Scan",
             self._folder or os.path.expanduser("~"),
@@ -855,9 +836,9 @@ class MainWindow(QMainWindow):
         if folder:
             self._folder = folder
             self._folder_label.setText(f"📂 {folder}")
-            self._folder_label.setStyleSheet("color: #07c363; font-style: normal;")
-            self._btn_scan.setEnabled(True)
-            self._status_bar.showMessage(f"✓ Folder selected: {folder}")
+            self._folder_label.setStyleSheet("color: #10b981; font-style: normal;")
+            self._status_bar.showMessage(f"✓ Folder selected: {folder}. Starting scan...")
+            self._on_scan()
 
     def _on_scan_drive(self):
         """Open drive selection dialog and automatically scan."""
@@ -901,6 +882,15 @@ class MainWindow(QMainWindow):
             self._progress_bar.setFormat(f"{percent}% - {current}/{total} - {filename}")
             self._status_bar.showMessage(f"⏳ Processing {current}/{total}... ({percent}%)")
 
+    def _reload_ui_data(self):
+        """Query the database and refresh the document table, stats, and collapsible panels."""
+        self._doc_table.refresh()
+        self._dup_panel.refresh()
+        self._img_panel.refresh()
+        self._missing_panel.refresh()
+        self._cat_panel.refresh()
+        self._refresh_stats()
+
     def _on_refresh(self):
         from core.database import clear_db
         try:
@@ -911,13 +901,7 @@ class MainWindow(QMainWindow):
         self._folder = None
         self._folder_label.setText("📂 No folder selected")
         self._folder_label.setStyleSheet("color: #94a3b8; font-style: italic;")
-        self._btn_scan.setEnabled(False)
-        self._doc_table.refresh()
-        self._dup_panel.refresh()
-        self._img_panel.refresh()
-        self._missing_panel.refresh()
-        self._cat_panel.refresh()
-        self._refresh_stats()
+        self._reload_ui_data()
         self._status_bar.showMessage("✓ Reset completed. Previous scan results cleared.")
 
     def _on_card_total_clicked(self):
@@ -952,7 +936,7 @@ class MainWindow(QMainWindow):
                     conn.execute("DELETE FROM documents WHERE file_path = ?", (file_to_delete,))
                 
                 self._status_bar.showMessage(f"✓ Deleted duplicate: {filename}")
-                self._on_refresh()
+                self._reload_ui_data()
             except Exception as exc:
                 QMessageBox.critical(self, "Error", f"Failed to delete duplicate: {exc}")
 
@@ -1003,7 +987,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, "Clear Complete", f"Successfully cleared {deleted_count} duplicate files.")
                 
             self._status_bar.showMessage(f"✓ Cleared {deleted_count} duplicates.")
-            self._on_refresh()
+            self._reload_ui_data()
 
     # ── Scan callbacks ────────────────────────────────────────────────────────
 
@@ -1023,7 +1007,7 @@ class MainWindow(QMainWindow):
         if pipe.get("failed", 0): parts.append(f"{pipe['failed']} failed")
 
         self._status_bar.showMessage("✓ Scan complete — " + " | ".join(parts))
-        self._on_refresh()
+        self._reload_ui_data()
 
     def _on_scan_error(self, error_msg: str):
         QMessageBox.critical(self, "⚠ Scan Error", f"The scan failed:\n\n{error_msg}")
@@ -1032,8 +1016,7 @@ class MainWindow(QMainWindow):
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _set_scanning(self, scanning: bool):
-        self._btn_scan.setEnabled(not scanning and self._folder is not None)
-        self._btn_browse.setEnabled(not scanning)
+        self._btn_scan.setEnabled(not scanning)
         self._btn_drive.setEnabled(not scanning)
         self._btn_refresh.setEnabled(not scanning)
         self._progress_bar.setVisible(scanning)
