@@ -462,6 +462,27 @@ def update_document_status(
             )
 
 
+def update_document_path(doc_id: int, new_path: str, new_filename: str) -> None:
+    """
+    Update a document's file path and filename in the database.
+    This preserves its database ID, tags, categories, embeddings, and relationships.
+    """
+    now = _now()
+    conn = _connect()
+    with conn:
+        conn.execute(
+            """
+            UPDATE documents
+               SET file_path = ?,
+                   filename = ?,
+                   updated_at = ?
+             WHERE id = ?
+            """,
+            (new_path, new_filename, now, doc_id),
+        )
+
+
+
 # ---------------------------------------------------------------------------
 # documents — read operations
 # ---------------------------------------------------------------------------

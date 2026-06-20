@@ -40,15 +40,15 @@ def apply_dark_theme(app: QApplication) -> None:
     """Apply modern dark theme to the entire application."""
     dark_stylesheet = """
     QMainWindow, QDialog {
-        background-color: #0b0f19;
+        background-color: #0b1120;
     }
     QWidget {
         color: #f8fafc;
         font-family: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
     }
     QFrame#toolbar {
-        background-color: #131824;
-        border: 1px solid #1e293b;
+        background-color: #151f32;
+        border: 1px solid #223049;
         border-radius: 8px;
     }
     QPushButton {
@@ -74,31 +74,47 @@ def apply_dark_theme(app: QApplication) -> None:
         border-color: #1e293b;
     }
     QPushButton#btn_drive {
-        background-color: #8b5cf6;
+        background-color: #0284c7;
         color: #ffffff;
         border: none;
     }
     QPushButton#btn_drive:hover {
-        background-color: #7c3aed;
+        background-color: #0ea5e9;
     }
     QPushButton#btn_drive:pressed {
-        background-color: #6d28d9;
+        background-color: #0369a1;
     }
     QPushButton#btn_scan {
-        background-color: #10b981;
+        background-color: #2563eb;
         color: #ffffff;
         border: none;
     }
     QPushButton#btn_scan:hover {
-        background-color: #059669;
+        background-color: #3b82f6;
     }
     QPushButton#btn_scan:pressed {
+        background-color: #1d4ed8;
+    }
+    QPushButton#btn_organize {
+        background-color: #10b981;
+        color: #ffffff;
+        border: none;
+    }
+    QPushButton#btn_organize:hover {
+        background-color: #059669;
+    }
+    QPushButton#btn_organize:pressed {
         background-color: #047857;
     }
+    QPushButton#btn_organize:disabled {
+        background-color: #0f172a;
+        color: #64748b;
+        border-color: #1e293b;
+    }
     QLineEdit, QTextEdit, QComboBox {
-        background-color: #131824;
+        background-color: #151f32;
         color: #f8fafc;
-        border: 1px solid #1e293b;
+        border: 1px solid #223049;
         border-radius: 6px;
         padding: 6px 12px;
     }
@@ -106,8 +122,8 @@ def apply_dark_theme(app: QApplication) -> None:
         border: 1px solid #3b82f6;
     }
     QProgressBar {
-        background-color: #131824;
-        border: 1px solid #1e293b;
+        background-color: #151f32;
+        border: 1px solid #223049;
         border-radius: 6px;
         text-align: center;
         color: #ffffff;
@@ -119,15 +135,15 @@ def apply_dark_theme(app: QApplication) -> None:
         border-radius: 5px;
     }
     QTableView, QTreeWidget {
-        background-color: #111827;
-        alternate-background-color: #161f30;
+        background-color: #0f172a;
+        alternate-background-color: #151f32;
         color: #f8fafc;
-        gridline-color: #1e293b;
-        border: 1px solid #1e293b;
+        gridline-color: #223049;
+        border: 1px solid #223049;
         border-radius: 8px;
     }
     QTableView::item:selected, QTreeWidget::item:selected {
-        background-color: #3b82f6;
+        background-color: #2563eb;
         color: #ffffff;
     }
     QHeaderView::section {
@@ -135,17 +151,17 @@ def apply_dark_theme(app: QApplication) -> None:
         color: #94a3b8;
         padding: 8px;
         border: none;
-        border-bottom: 1px solid #1e293b;
+        border-bottom: 1px solid #223049;
         font-weight: bold;
     }
     QStatusBar {
-        background-color: #0b0f19;
+        background-color: #0b1120;
         color: #94a3b8;
-        border-top: 1px solid #1e293b;
+        border-top: 1px solid #223049;
     }
     QGroupBox {
         color: #f8fafc;
-        border: 1px solid #1e293b;
+        border: 1px solid #223049;
         border-radius: 8px;
         margin-top: 12px;
         font-weight: bold;
@@ -159,7 +175,7 @@ def apply_dark_theme(app: QApplication) -> None:
     }
     QScrollBar:vertical {
         border: none;
-        background: #111827;
+        background: #0f172a;
         width: 10px;
         margin: 0px 0 0px 0;
     }
@@ -173,7 +189,7 @@ def apply_dark_theme(app: QApplication) -> None:
     }
     QScrollBar:horizontal {
         border: none;
-        background: #111827;
+        background: #0f172a;
         height: 10px;
         margin: 0px 0 0px 0;
     }
@@ -255,15 +271,15 @@ class _StatCard(QFrame):
         lf.setBold(True)
         self._label_lbl.setFont(lf)
         self._label_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._label_lbl.setStyleSheet("color: #a0a0a0;")
+        self._label_lbl.setStyleSheet("color: #94a3b8;")
 
         layout.addWidget(self._value_lbl)
         layout.addWidget(self._label_lbl)
         self._update_style()
 
     def _update_style(self):
-        color = self._base_color if self._is_hovered else "#1e293b"
-        bg = "#1e2538" if self._is_hovered else "#131824"
+        color = self._base_color if self._is_hovered else "#223049"
+        bg = "#151f32" if self._is_hovered else "#131824"
         self.setStyleSheet(f"""
             _StatCard {{
                 background-color: {bg};
@@ -318,8 +334,8 @@ class _CollapsibleSection(QWidget):
         self._toggle.setChecked(False)
         self._toggle.setStyleSheet(
             "QPushButton { text-align: left; padding: 8px 12px; font-weight: bold;"
-            " background: #131824; border: 1px solid #1e293b; border-radius: 6px; }"
-            " QPushButton:hover { background: #1e2538; border-color: #334155; }"
+            " background: #151f32; border: 1px solid #223049; border-radius: 6px; }"
+            " QPushButton:hover { background: #1e293b; border-color: #334155; }"
             " QPushButton:checked { background: #1e293b; }"
         )
         self._toggle.toggled.connect(self._on_toggled)
@@ -554,8 +570,8 @@ class DriveSelectionDialog(QDialog):
         # Apply dark theme styling to dialog
         self.setStyleSheet("""
             QDialog {
-                background-color: #0b0f19;
-                border: 1px solid #1e293b;
+                background-color: #0b1120;
+                border: 1px solid #223049;
             }
             QLabel {
                 font-size: 12px;
@@ -590,12 +606,12 @@ class DriveSelectionDialog(QDialog):
         ok_btn.setText("Scan Drive")
         ok_btn.setStyleSheet("""
             QPushButton {
-                background-color: #8b5cf6;
+                background-color: #0284c7;
                 color: #ffffff;
                 border: none;
             }
             QPushButton:hover {
-                background-color: #7c3aed;
+                background-color: #0ea5e9;
             }
         """)
         
@@ -727,7 +743,7 @@ class MainWindow(QMainWindow):
         tf.setPointSize(16)
         tf.setBold(True)
         title.setFont(tf)
-        title.setStyleSheet("color: #10b981; font-weight: bold;")
+        title.setStyleSheet("color: #2563eb; font-weight: bold;")
         layout.addWidget(title)
 
         sep = QFrame()
@@ -763,9 +779,17 @@ class MainWindow(QMainWindow):
         self._btn_refresh.setToolTip("Reload data without re-scanning")
         self._btn_refresh.clicked.connect(self._on_refresh)
 
+        self._btn_organize = QPushButton("📁  Organize")
+        self._btn_organize.setObjectName("btn_organize")
+        self._btn_organize.setMinimumHeight(36)
+        self._btn_organize.setMinimumWidth(100)
+        self._btn_organize.setToolTip("Organize files into subfolders by category")
+        self._btn_organize.clicked.connect(self._on_organize)
+
         layout.addWidget(self._btn_drive)
         layout.addWidget(self._btn_scan)
         layout.addWidget(self._btn_refresh)
+        layout.addWidget(self._btn_organize)
         return bar
 
     def _build_stats_row(self) -> QHBoxLayout:
@@ -776,11 +800,11 @@ class MainWindow(QMainWindow):
                                           "Click to see all documents")
         self._card_embedded   = _StatCard("Embedded",         "—", "#10b981",
                                           "Click to filter embedded documents")
-        self._card_image      = _StatCard("Image PDFs",       "—", "#8b5cf6",
+        self._card_image      = _StatCard("Image PDFs",       "—", "#60a5fa",
                                           "Click to filter image-only PDFs")
-        self._card_duplicates = _StatCard("Duplicates",       "—", "#f97316",
+        self._card_duplicates = _StatCard("Duplicates",       "—", "#a5f3fc",
                                           "Click to view duplicate pairs")
-        self._card_missing    = _StatCard("Missing",          "—", "#f43f5e",
+        self._card_missing    = _StatCard("Missing",          "—", "#94a3b8",
                                           "Click to filter missing files")
         self._card_failed     = _StatCard("Failed",           "—", "#ef4444",
                                           "Click to filter failed documents")
@@ -989,6 +1013,129 @@ class MainWindow(QMainWindow):
             self._status_bar.showMessage(f"✓ Cleared {deleted_count} duplicates.")
             self._reload_ui_data()
 
+    def _on_organize(self):
+        """
+        Organize files in the database by moving them into subfolders of their category.
+        Preserves database paths, embeddings, and relationships.
+        """
+        if not self._folder:
+            QMessageBox.information(
+                self,
+                "No Folder Selected",
+                "Please scan a folder or drive first before organizing files."
+            )
+            return
+
+        from core.database import get_all_documents, update_document_path
+        
+        try:
+            docs = get_all_documents()
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Database Error",
+                f"Failed to fetch documents from database:\n{exc}"
+            )
+            return
+
+        # Filter candidate files to organize
+        candidates = []
+        for doc in docs:
+            file_path = doc.get("file_path")
+            category = doc.get("category")
+            status = doc.get("processing_status")
+            
+            if not file_path or not category:
+                continue
+            if status == "missing":
+                continue
+            
+            # Check if file exists on disk
+            if not os.path.exists(file_path):
+                continue
+                
+            # Check if it is already in the category folder
+            parent_dir = os.path.dirname(file_path)
+            current_folder_name = os.path.basename(parent_dir)
+            if current_folder_name.lower() == category.lower():
+                continue
+                
+            candidates.append((doc["id"], file_path, category, doc.get("filename")))
+
+        if not candidates:
+            QMessageBox.information(
+                self,
+                "All Organized",
+                "No documents need organizing. All documents are already in their category folders or do not have category tags yet."
+            )
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Organize Documents",
+            f"Are you sure you want to organize {len(candidates)} documents into their respective category folders?\n\nThis will move the files on disk and update their paths in DocuWise.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        moved_count = 0
+        failed_count = 0
+        errors = []
+
+        for doc_id, src_path, category, filename in candidates:
+            try:
+                parent_dir = os.path.dirname(src_path)
+                dest_dir = os.path.join(parent_dir, category)
+                
+                # Ensure destination directory exists
+                os.makedirs(dest_dir, exist_ok=True)
+                
+                # Check for collision and get a unique name
+                base, ext = os.path.splitext(filename)
+                counter = 1
+                new_filename = filename
+                dest_path = os.path.join(dest_dir, new_filename)
+                
+                while os.path.exists(dest_path):
+                    new_filename = f"{base}_{counter}{ext}"
+                    dest_path = os.path.join(dest_dir, new_filename)
+                    counter += 1
+                
+                # Move file on disk
+                shutil.move(src_path, dest_path)
+                
+                # Update database
+                update_document_path(doc_id, dest_path, new_filename)
+                moved_count += 1
+                
+            except Exception as exc:
+                failed_count += 1
+                errors.append(f"{filename}: {exc}")
+
+        # Refresh UI
+        self._reload_ui_data()
+
+        if errors:
+            err_msg = "\n".join(errors[:10])
+            if len(errors) > 10:
+                err_msg += f"\n...and {len(errors) - 10} more."
+            QMessageBox.warning(
+                self,
+                "Some Moves Failed",
+                f"Successfully organized {moved_count} documents.\nFailed to move {failed_count} documents.\n\nErrors:\n{err_msg}"
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "Organization Complete",
+                f"Successfully organized all {moved_count} documents!"
+            )
+            
+        self._status_bar.showMessage(f"✓ Organized {moved_count} documents.")
+
     # ── Scan callbacks ────────────────────────────────────────────────────────
 
     def _on_scan_finished(self, result: dict):
@@ -1019,6 +1166,7 @@ class MainWindow(QMainWindow):
         self._btn_scan.setEnabled(not scanning)
         self._btn_drive.setEnabled(not scanning)
         self._btn_refresh.setEnabled(not scanning)
+        self._btn_organize.setEnabled(not scanning)
         self._progress_bar.setVisible(scanning)
         if not scanning:
             self._progress_bar.setValue(0)

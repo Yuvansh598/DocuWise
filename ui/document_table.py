@@ -49,19 +49,19 @@ _ROLE_FILE_PATH  = Qt.ItemDataRole.UserRole
 _ROLE_IMP_INT    = Qt.ItemDataRole.UserRole + 1   # raw importance int for delegate
 
 _STATUS_COLORS = {
-    "embedded":   "#10b981",   # Emerald-500
-    "analyzed":   "#3b82f6",   # Blue-500
-    "extracted":  "#f59e0b",   # Amber-500
-    "pending":    "#94a3b8",   # Slate-400
-    "failed":     "#ef4444",   # Red-500
-    "image_only": "#8b5cf6",   # Violet-500
+    "embedded":   "#10b981",   # Mint Green
+    "analyzed":   "#3b82f6",   # Vibrant Blue
+    "extracted":  "#60a5fa",   # Sky Blue
+    "pending":    "#94a3b8",   # Slate
+    "failed":     "#ef4444",   # Red
+    "image_only": "#a5f3fc",   # Ice Blue
 }
 
 _SOURCE_COLORS = {
-    "nvidia":   ("#10b981", "#064e3b"),   # Bright green text, dark green bg
-    "gemini":   ("#3b82f6", "#1e3a8a"),   # Bright blue text, dark blue bg
-    "fallback": ("#f59e0b", "#78350f"),   # Amber text, dark brown bg
-    "cached":   ("#8b5cf6", "#4c1d95"),   # Violet text, dark violet bg
+    "nvidia":   ("#10b981", "#043e2b"),   # Mint green text, dark green bg
+    "gemini":   ("#3b82f6", "#172554"),   # Vibrant blue text, dark blue bg
+    "fallback": ("#60a5fa", "#0c4a6e"),   # Sky blue text, dark blue bg
+    "cached":   ("#a5f3fc", "#083344"),   # Ice blue text, dark cyan bg
 }
 
 
@@ -103,7 +103,7 @@ class _ImportanceDelegate(QStyledItemDelegate):
         if not is_sel:
             # Track
             painter.fillRect(QRect(r.x() + pad, bar_y, r.width() - 2 * pad, bar_h),
-                             QColor("#dfe6e9"))
+                             QColor("#223049"))
             # Fill
             fill_w = int((r.width() - 2 * pad) * value / 10)
             painter.fillRect(QRect(r.x() + pad, bar_y, fill_w, bar_h),
@@ -481,7 +481,8 @@ class DocumentTableWidget(QWidget):
 
             # Deletion highlight
             if doc.get("deletion_candidate"):
-                items[_COL_FILENAME].setBackground(QColor("#ffeaea"))
+                items[_COL_FILENAME].setBackground(QColor("#45121b"))
+                items[_COL_FILENAME].setForeground(QColor("#fda4af"))
 
             for item in items:
                 item.setEditable(False)
