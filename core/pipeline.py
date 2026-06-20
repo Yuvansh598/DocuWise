@@ -15,6 +15,7 @@ This module does NOT:
 """
 
 import logging
+import os
 import time
 from typing import Optional
 
@@ -22,10 +23,11 @@ from core.analyzer import analyze_document
 from core.database import (
     _connect,
     cleanup_missing_files,
+    copy_analysis_from_cache,
+    find_by_md5,
     get_documents_by_status,
     init_db,
     update_document_status,
-    remove_documents_outside_directory,
 )
 from core.embedder import detect_duplicates, embed_document
 from core.extractor import process_document
@@ -40,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 def process_pending_documents(
     progress_callback: Optional[callable] = None,
+    is_cancelled: Optional[callable] = None,
 ) -> dict:
     """
     Drive every 'pending' document through the full three-stage pipeline.
@@ -58,8 +61,10 @@ def process_pending_documents(
     Args:
         progress_callback: Optional callable invoked after each document
                            completes all three stages. Signature:
-                               callback(current: int, total: int, filename: str, percent: int)
-                           Useful for driving a UI progress bar with percentage.
+                               callback(current: int, total: int, filename: str)
+                           Useful for driving a UI progress bar without
+                           coupling the pipeline to any specific UI framework.
+        is_cancelled: Optional callable that returns True if the scan should stop.
 
     Returns:
         Summary dict:
@@ -85,9 +90,14 @@ def process_pending_documents(
         return {"processed": 0, "failed": 0, "skipped": 0, "image_only": 0}
 
     logger.info("Pipeline starting — %d pending document(s) to process.", total)
-    counters = {"processed": 0, "failed": 0, "skipped": 0, "image_only": 0}
+    counters = {"processed": 0, "failed": 0, "skipped": 0, "image_only": 0,
+                "cache_hits": 0, "cache_misses": 0}
 
     for index, doc in enumerate(pending, start=1):
+        if is_cancelled and is_cancelled():
+            logger.info("Scan cancelled by user.")
+            break
+
         file_path: str = doc["file_path"]
         filename: str = doc.get("filename", file_path)
 
@@ -96,15 +106,13 @@ def process_pending_documents(
         # ── Missing-file guard (Task 8) ──────────────────────────────────────
         # If the file was deleted between the scan and pipeline stages, mark
         # it as 'missing' and skip ALL processing stages immediately.
-        import os as _os
-        if not _os.path.exists(file_path):
+        if not os.path.exists(file_path):
             logger.warning(
                 "[MISSING] '%s' not found on disk — skipping all stages.", filename
             )
             update_document_status(file_path, "missing")
             counters["failed"] += 1
-            percent = int((index / total) * 100) if total > 0 else 0
-            _report_progress(progress_callback, index, total, filename, percent)
+            _report_progress(progress_callback, index, total, filename)
             continue
 
         doc_failed = False
@@ -121,8 +129,7 @@ def process_pending_documents(
                 # Skip Gemini analysis and embedding — this is not a failure.
                 logger.info("Image-only PDF skipped (no OCR): '%s'", filename)
                 counters["image_only"] += 1
-                percent = int((index / total) * 100) if total > 0 else 0
-                _report_progress(progress_callback, index, total, filename, percent)
+                _report_progress(progress_callback, index, total, filename)
                 continue
         except Exception as exc:  # noqa: BLE001
             logger.error("Extract raised exception for '%s': %s", filename, exc, exc_info=True)
@@ -130,11 +137,40 @@ def process_pending_documents(
 
         if doc_failed:
             counters["failed"] += 1
-            percent = int((index / total) * 100) if total > 0 else 0
-            _report_progress(progress_callback, index, total, filename, percent)
+            _report_progress(progress_callback, index, total, filename)
             continue
 
-        # ── Stage 2: Analyze ─────────────────────────────────────────────────
+        # ── Stage 1b: MD5 Content Cache ──────────────────────────────────────
+        # After extraction the md5_hash is stored in the DB. Check if another
+        # document with the same hash was already fully processed. If so, copy
+        # its analysis + embedding directly — no LLM or embedder call needed.
+        try:
+            conn = _connect()
+            md5_row = conn.execute(
+                "SELECT md5_hash FROM documents WHERE file_path = ? LIMIT 1",
+                (file_path,),
+            ).fetchone()
+            conn.close()
+            current_md5 = md5_row["md5_hash"] if md5_row else None
+        except Exception:
+            current_md5 = None
+
+        if current_md5:
+            cache_source = find_by_md5(current_md5, exclude_file_path=file_path)
+            if cache_source:
+                src_name = cache_source.get("filename", "unknown")
+                logger.info(
+                    "[CACHE HIT] '%s' ← '%s' (md5=%s…)",
+                    filename, src_name, current_md5[:8],
+                )
+                _report_progress(progress_callback, index, total,
+                                 f"{filename}  [cache hit ← {src_name}]")
+                copy_analysis_from_cache(file_path, cache_source)
+                counters["cache_hits"]  += 1
+                counters["processed"]   += 1
+                continue   # skip Stage 2 (Analyze) and Stage 3 (Embed)
+
+        counters["cache_misses"] += 1
         try:
             analysis = analyze_document(file_path)
             if not analysis.success:
@@ -146,8 +182,7 @@ def process_pending_documents(
 
         if doc_failed:
             counters["failed"] += 1
-            percent = int((index / total) * 100) if total > 0 else 0
-            _report_progress(progress_callback, index, total, filename, percent)
+            _report_progress(progress_callback, index, total, filename)
             continue
 
         # ── Stage 3: Embed ───────────────────────────────────────────────────
@@ -166,12 +201,13 @@ def process_pending_documents(
             counters["processed"] += 1
             logger.info("Completed '%s' ✓", filename)
 
-        percent = int((index / total) * 100) if total > 0 else 0
-        _report_progress(progress_callback, index, total, filename, percent)
+        _report_progress(progress_callback, index, total, filename)
 
     logger.info(
-        "Pipeline complete — processed=%d  failed=%d  image_only=%d  skipped=%d",
-        counters["processed"], counters["failed"], counters["image_only"], counters["skipped"],
+        "Pipeline complete — processed=%d  failed=%d  image_only=%d  skipped=%d"
+        "  cache_hits=%d  cache_misses=%d",
+        counters["processed"], counters["failed"], counters["image_only"],
+        counters["skipped"], counters["cache_hits"], counters["cache_misses"],
     )
     return counters
 
@@ -205,7 +241,7 @@ def rescue_stalled_documents() -> dict:
     case_a_rows = conn.execute("""
         SELECT file_path, filename FROM documents
         WHERE embedding_json IS NOT NULL
-          AND processing_status != 'embedded'
+          AND processing_status = 'failed'
     """).fetchall()
 
     case_a_fixed = 0
@@ -287,6 +323,7 @@ def rescue_stalled_documents() -> dict:
 def run_full_scan(
     root_folder: str,
     progress_callback: Optional[callable] = None,
+    is_cancelled: Optional[callable] = None,
 ) -> dict:
     """
     Execute the complete DocuWise intelligence workflow for a folder.
@@ -305,6 +342,7 @@ def run_full_scan(
         progress_callback: Optional callable forwarded to
                            process_pending_documents(). Signature:
                                callback(current: int, total: int, filename: str)
+        is_cancelled:      Optional callable that returns True if the scan should stop.
 
     Returns:
         Combined summary dict:
@@ -342,13 +380,6 @@ def run_full_scan(
     # Ensure DB schema is up to date (idempotent — safe to call every run).
     init_db()
 
-    # Clean up any document records from other directories.
-    # This restricts the current database state only to the selected folder,
-    # resolving the issue where previous drive scans bleed into folder-specific scans.
-    removed_count = remove_documents_outside_directory(root_folder)
-    if removed_count:
-        logger.info("Removed %d out-of-scope documents from database before scan.", removed_count)
-
     # ── Stage 0: Mark deleted files as missing ────────────────────────────────
     # Must run before scan so already-indexed files that were physically deleted
     # are flagged 'missing' before the pipeline attempts to process them.
@@ -357,6 +388,9 @@ def run_full_scan(
         logger.info("STAGE 0 — %d file(s) no longer on disk, marked as 'missing'.", missing_count)
     else:
         logger.debug("STAGE 0 — No missing files detected.")
+
+    if is_cancelled and is_cancelled():
+        return {"cancelled": True}
 
     # ── Stage 1: Scan ────────────────────────────────────────────────────────
     logger.info("STAGE 1/3 — Scanning filesystem...")
@@ -370,6 +404,9 @@ def run_full_scan(
         scan_result["failed_files"],
     )
 
+    if is_cancelled and is_cancelled():
+        return {"cancelled": True}
+
     # ── Stage 2: Rescue stalled documents first ───────────────────────────────
     # Fixes docs whose status is inconsistent with their actual data.
     # Must run BEFORE process_pending so that re-queued docs are picked up
@@ -377,9 +414,18 @@ def run_full_scan(
     logger.info("STAGE 2a — Rescuing stalled documents...")
     rescue_result = rescue_stalled_documents()
 
+    if is_cancelled and is_cancelled():
+        return {"cancelled": True}
+
     # ── Stage 2b: Process pending + rescued documents ─────────────────────────
     logger.info("STAGE 2b — Processing pending documents...")
-    pipeline_result = process_pending_documents(progress_callback=progress_callback)
+    pipeline_result = process_pending_documents(
+        progress_callback=progress_callback,
+        is_cancelled=is_cancelled
+    )
+
+    if is_cancelled and is_cancelled():
+        return {"cancelled": True}
 
     # ── Stage 3: Detect duplicates ───────────────────────────────────────────
     logger.info("STAGE 3/3 — Detecting duplicates and similar documents...")
@@ -417,7 +463,6 @@ def _report_progress(
     current: int,
     total: int,
     filename: str,
-    percent: int = 0,
 ) -> None:
     """
     Invoke the progress callback if one was provided.
@@ -430,11 +475,10 @@ def _report_progress(
         current:  1-based index of the document just processed.
         total:    Total number of documents in this batch.
         filename: Bare filename of the document just processed.
-        percent:  Completion percentage (0-100).
     """
     if callback is None:
         return
     try:
-        callback(current, total, filename, percent)
+        callback(current, total, filename)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Progress callback raised an exception: %s", exc)

@@ -462,10 +462,55 @@ def update_document_status(
             )
 
 
-def update_document_path(doc_id: int, new_path: str, new_filename: str) -> None:
+# ---------------------------------------------------------------------------
+# documents — read operations
+# ---------------------------------------------------------------------------
+
+def find_by_md5(md5_hash: str, exclude_file_path: str = "") -> Optional[dict]:
     """
-    Update a document's file path and filename in the database.
-    This preserves its database ID, tags, categories, embeddings, and relationships.
+    Return the first fully-processed document with the given MD5 hash.
+
+    Used by the pipeline to detect when a copied / moved / renamed file has
+    already been analyzed, so we can skip the LLM call and embedding step.
+
+    Args:
+        md5_hash:          Hex-digest to search for.
+        exclude_file_path: Path of the *current* document being processed —
+                           excluded from results so a document never matches itself.
+
+    Returns:
+        A document dict (all columns) if a cache source is found, else None.
+    """
+    conn = _connect()
+    with conn:
+        row = conn.execute(
+            """
+            SELECT * FROM documents
+             WHERE md5_hash = ?
+               AND processing_status IN ('embedded', 'analyzed', 'completed')
+               AND file_path != ?
+             ORDER BY updated_at DESC
+             LIMIT 1
+            """,
+            (md5_hash, exclude_file_path),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def copy_analysis_from_cache(
+    file_path: str,
+    source: dict,
+) -> None:
+    """
+    Copy all analysis + embedding data from *source* into *file_path*'s row
+    and set processing_status to 'embedded'.
+
+    This is the write-side of the MD5 cache: called when the pipeline finds
+    that a file's content was already fully processed under a different path.
+
+    Args:
+        file_path: Absolute path of the document being fast-tracked.
+        source:    Full document dict of the cache-source document.
     """
     now = _now()
     conn = _connect()
@@ -473,19 +518,37 @@ def update_document_path(doc_id: int, new_path: str, new_filename: str) -> None:
         conn.execute(
             """
             UPDATE documents
-               SET file_path = ?,
-                   filename = ?,
-                   updated_at = ?
-             WHERE id = ?
+               SET summary            = ?,
+                   category           = ?,
+                   subject            = ?,
+                   tags_json          = ?,
+                   importance_score   = ?,
+                   deletion_candidate = ?,
+                   deletion_reason    = ?,
+                   highlight          = ?,
+                   highlight_reason   = ?,
+                   analysis_source    = 'cached',
+                   embedding_json     = ?,
+                   processing_status  = 'embedded',
+                   updated_at         = ?
+             WHERE file_path = ?
             """,
-            (new_path, new_filename, now, doc_id),
+            (
+                source.get("summary"),
+                source.get("category"),
+                source.get("subject"),
+                source.get("tags_json"),
+                source.get("importance_score"),
+                source.get("deletion_candidate", 0),
+                source.get("deletion_reason"),
+                source.get("highlight", 0),
+                source.get("highlight_reason"),
+                source.get("embedding_json"),
+                now,
+                file_path,
+            ),
         )
 
-
-
-# ---------------------------------------------------------------------------
-# documents — read operations
-# ---------------------------------------------------------------------------
 
 def get_all_documents() -> list[dict]:
     """
@@ -913,101 +976,3 @@ def get_total_duplicates() -> int:
             "SELECT COUNT(*) FROM document_relationships"
         ).fetchone()
     return row[0] if row else 0
-
-
-# ---------------------------------------------------------------------------
-# Clean startup & directory scoping (fresh slate / scan scope fixes)
-# ---------------------------------------------------------------------------
-
-def clear_db() -> None:
-    """
-    Wipe all tables in the database to start with a completely fresh slate.
-    """
-    import logging as _log
-    _logger = _log.getLogger(__name__)
-    _logger.info("Wiping database tables to start fresh.")
-    try:
-        conn = _connect()
-        with conn:
-            conn.execute("DELETE FROM document_relationships;")
-            conn.execute("DELETE FROM documents;")
-            conn.execute("DELETE FROM user_rules;")
-            conn.execute("DELETE FROM scan_sessions;")
-            conn.execute("DELETE FROM rate_limit_log;")
-        # Run VACUUM outside the transaction block, then close the connection
-        conn.execute("VACUUM;")
-        conn.close()
-        _logger.info("Database wiped successfully.")
-    except Exception as exc:
-        _logger.error("Failed to wipe database: %s", exc)
-
-
-def remove_documents_outside_directory(root_folder: str) -> int:
-    """
-    Remove all document records from the database that are not located
-    under the specified root_folder.
-    """
-    import os
-    import logging as _log
-    _logger = _log.getLogger(__name__)
-
-    # Normalize root folder path
-    norm_root = os.path.abspath(root_folder).lower()
-    if not norm_root.endswith(os.sep):
-        norm_root += os.sep
-
-    deleted_count = 0
-    try:
-        conn = _connect()
-        with conn:
-            # Get all file paths
-            rows = conn.execute("SELECT id, file_path FROM documents").fetchall()
-            to_delete = []
-            for row in rows:
-                doc_id = row["id"]
-                fp = os.path.abspath(row["file_path"]).lower()
-                # If it doesn't start with the root directory path and isn't the root itself, delete it
-                if not fp.startswith(norm_root) and fp != norm_root.rstrip(os.sep):
-                    to_delete.append(doc_id)
-            
-            if to_delete:
-                # Delete in chunks
-                placeholders = ",".join("?" for _ in to_delete)
-                conn.execute(f"DELETE FROM documents WHERE id IN ({placeholders})", to_delete)
-                deleted_count = len(to_delete)
-                _logger.info("Removed %d out-of-scope documents from database.", deleted_count)
-    except Exception as exc:
-        _logger.error("Failed to remove out-of-scope documents: %s", exc)
-        
-    return deleted_count
-
-
-def get_all_relationships() -> list[dict]:
-    """
-    Retrieve all document relationships with filenames and paths of both A and B.
-    """
-    conn = _connect()
-    with conn:
-        rows = conn.execute("""
-            SELECT 
-                dr.id,
-                dr.source_document_id,
-                dr.target_document_id,
-                dr.relationship_type,
-                dr.similarity_score,
-                dr.reason,
-                dr.created_at,
-                da.filename AS source_filename,
-                da.file_path AS source_file_path,
-                da.file_size_kb AS source_size_kb,
-                db.filename AS target_filename,
-                db.file_path AS target_file_path,
-                db.file_size_kb AS target_size_kb
-            FROM document_relationships dr
-            JOIN documents da ON da.id = dr.source_document_id
-            JOIN documents db ON db.id = dr.target_document_id
-            ORDER BY dr.similarity_score DESC
-        """).fetchall()
-    return _rows_to_dicts(rows)
-
-
