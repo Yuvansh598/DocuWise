@@ -1,11 +1,3 @@
-# =============================================================================
-# config.py — Central configuration for DocuWise V1
-#
-# This is the single source of truth for all application constants.
-# Every other module imports from here. No functions, classes, or
-# execution code belong in this file.
-# =============================================================================
-
 import os
 from dotenv import load_dotenv
 

@@ -1,14 +1,3 @@
-"""
-ui/main_window.py — Main application window for DocuWise.
-
-Features:
-  - Dark theme with improved colors and contrast
-  - Clickable stat cards for filtering
-  - Percentage-based progress bar during scanning
-  - Drive/partition scan option
-  - Real-time progress updates
-"""
-
 from __future__ import annotations
 
 import os
@@ -31,10 +20,7 @@ from core.pipeline import run_full_scan
 from ui.document_table import DocumentTableWidget
 from ui.file_actions import make_context_menu, open_document
 
-
-# ---------------------------------------------------------------------------
 # Dark Theme Stylesheet
-# ---------------------------------------------------------------------------
 
 def apply_dark_theme(app: QApplication) -> None:
     """Apply modern dark theme to the entire application."""
@@ -207,10 +193,7 @@ def apply_dark_theme(app: QApplication) -> None:
     """
     app.setStyleSheet(dark_stylesheet)
 
-
-# ---------------------------------------------------------------------------
 # Background scan worker
-# ---------------------------------------------------------------------------
 
 class _ScanWorker(QObject):
     finished = pyqtSignal(dict)
@@ -230,10 +213,7 @@ class _ScanWorker(QObject):
         except Exception as exc:
             self.error.emit(str(exc))
 
-
-# ---------------------------------------------------------------------------
 # Stat card
-# ---------------------------------------------------------------------------
 
 class _StatCard(QFrame):
     clicked = pyqtSignal()
@@ -315,10 +295,7 @@ class _StatCard(QFrame):
         self._update_style()
         super().leaveEvent(event)
 
-
-# ---------------------------------------------------------------------------
 # Collapsible section
-# ---------------------------------------------------------------------------
 
 class _CollapsibleSection(QWidget):
     def __init__(self, title: str, parent=None):
@@ -363,10 +340,7 @@ class _CollapsibleSection(QWidget):
     def content_layout(self) -> QVBoxLayout:
         return self._content_layout
 
-
-# ---------------------------------------------------------------------------
 # Duplicates panel
-# ---------------------------------------------------------------------------
 
 class _DuplicatesPanel(_CollapsibleSection):
     def __init__(self, parent=None):
@@ -388,11 +362,9 @@ class _DuplicatesPanel(_CollapsibleSection):
         h.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.content_layout().addWidget(self._tree)
 
-        # Context menu policy for the tree
         self._tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._tree.customContextMenuRequested.connect(self._on_context_menu)
 
-        # Clear All Duplicates Button
         self._btn_clear_all = QPushButton("🧹  Resolve All Duplicates")
         self._btn_clear_all.setObjectName("btn_clear_all")
         self._btn_clear_all.setToolTip("Automatically delete all duplicate files (keeping one of each pair)")
@@ -416,7 +388,6 @@ class _DuplicatesPanel(_CollapsibleSection):
     def refresh(self):
         self._tree.clear()
         
-        # Load duplicates from DB
         from core.database import get_all_relationships
         try:
             relationships = get_all_relationships()
@@ -434,7 +405,6 @@ class _DuplicatesPanel(_CollapsibleSection):
             item.setText(2, f"{rel['similarity_score']:.2f}")
             item.setText(3, rel["relationship_type"].capitalize())
             
-            # User roles for context menu
             item.setData(0, Qt.ItemDataRole.UserRole, rel["source_file_path"])
             item.setData(1, Qt.ItemDataRole.UserRole, rel["target_file_path"])
             item.setData(2, Qt.ItemDataRole.UserRole, rel["id"])
@@ -491,10 +461,7 @@ class _DuplicatesPanel(_CollapsibleSection):
         if main_win and hasattr(main_win, "resolve_all_duplicates"):
             main_win.resolve_all_duplicates()
 
-
-# ---------------------------------------------------------------------------
 # Image PDF panel
-# ---------------------------------------------------------------------------
 
 class _ImagePDFPanel(_CollapsibleSection):
     def __init__(self, parent=None):
@@ -512,10 +479,7 @@ class _ImagePDFPanel(_CollapsibleSection):
         self._tree.clear()
         self.set_title(f"Image-only PDFs  (0)")
 
-
-# ---------------------------------------------------------------------------
 # Missing files panel
-# ---------------------------------------------------------------------------
 
 class _MissingPanel(_CollapsibleSection):
     def __init__(self, parent=None):
@@ -534,10 +498,7 @@ class _MissingPanel(_CollapsibleSection):
         self._tree.clear()
         self.set_title(f"Missing Files  (0)")
 
-
-# ---------------------------------------------------------------------------
 # Category distribution panel
-# ---------------------------------------------------------------------------
 
 class _CategoryPanel(_CollapsibleSection):
     def __init__(self, parent=None):
@@ -555,10 +516,7 @@ class _CategoryPanel(_CollapsibleSection):
                 item.widget().deleteLater()
         self.set_title("Category Distribution")
 
-
-# ---------------------------------------------------------------------------
 # Drive Selection Dialog
-# ---------------------------------------------------------------------------
 
 class DriveSelectionDialog(QDialog):
     def __init__(self, parent=None):
@@ -567,7 +525,6 @@ class DriveSelectionDialog(QDialog):
         self.setMinimumWidth(300)
         self.resize(320, 150)
         
-        # Apply dark theme styling to dialog
         self.setStyleSheet("""
             QDialog {
                 background-color: #0b1120;
@@ -634,10 +591,7 @@ class DriveSelectionDialog(QDialog):
     def selected_drive(self) -> str:
         return self.combo.currentText()
 
-
-# ---------------------------------------------------------------------------
 # Main Window
-# ---------------------------------------------------------------------------
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -646,7 +600,6 @@ class MainWindow(QMainWindow):
         self._scan_thread: Optional[QThread] = None
         self._scan_worker: Optional[_ScanWorker] = None
         
-        # Clear database to start with a fresh slate on launch
         from core.database import clear_db
         try:
             clear_db()
@@ -657,7 +610,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._refresh_stats()
 
-    # ── Build ─────────────────────────────────────────────────────────────────
+    # Build
 
     def _build_ui(self):
         self.setWindowTitle("DocuWise — Intelligent Document Manager")
@@ -673,7 +626,6 @@ class MainWindow(QMainWindow):
         root.addWidget(self._build_toolbar())
         root.addLayout(self._build_stats_row())
 
-        # Progress bar with percentage display
         self._progress_bar = QProgressBar()
         self._progress_bar.setRange(0, 100)
         self._progress_bar.setValue(0)
@@ -684,14 +636,12 @@ class MainWindow(QMainWindow):
         self._progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self._progress_bar)
 
-        # Main content area
         h_splitter = QSplitter(Qt.Orientation.Horizontal)
         h_splitter.setChildrenCollapsible(False)
 
         self._doc_table = DocumentTableWidget()
         h_splitter.addWidget(self._doc_table)
 
-        # Right panel — scrollable stack of collapsible sections
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
         right_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -821,7 +771,7 @@ class MainWindow(QMainWindow):
             layout.addWidget(card)
         return layout
 
-    # ── Stats ─────────────────────────────────────────────────────────────────
+    # Stats
 
     def _refresh_stats(self):
         try:
@@ -850,7 +800,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self._status_bar.showMessage(f"Stats error: {exc}")
 
-    # ── Actions ───────────────────────────────────────────────────────────────
+    # Actions
 
     def _on_scan_folder(self):
         folder = QFileDialog.getExistingDirectory(
@@ -875,7 +825,6 @@ class MainWindow(QMainWindow):
                 self._folder_label.setStyleSheet("color: #10b981; font-style: normal;")
                 self._btn_scan.setEnabled(True)
                 self._status_bar.showMessage(f"✓ Drive selected: {drive_path}. Starting scan...")
-                # Automatically start scanning
                 self._on_scan()
 
     def _on_scan(self):
@@ -949,14 +898,11 @@ class MainWindow(QMainWindow):
         )
         if reply == QMessageBox.StandardButton.Yes:
             try:
-                # Delete from disk
                 if os.path.exists(file_to_delete):
                     os.remove(file_to_delete)
                 
-                # Delete from database
                 conn = _connect()
                 with conn:
-                    # Deleting the document will cascade delete its relationships
                     conn.execute("DELETE FROM documents WHERE file_path = ?", (file_to_delete,))
                 
                 self._status_bar.showMessage(f"✓ Deleted duplicate: {filename}")
@@ -1038,7 +984,6 @@ class MainWindow(QMainWindow):
             )
             return
 
-        # Filter candidate files to organize
         candidates = []
         for doc in docs:
             file_path = doc.get("file_path")
@@ -1050,11 +995,9 @@ class MainWindow(QMainWindow):
             if status == "missing":
                 continue
             
-            # Check if file exists on disk
             if not os.path.exists(file_path):
                 continue
                 
-            # Check if it is already in the category folder
             parent_dir = os.path.dirname(file_path)
             current_folder_name = os.path.basename(parent_dir)
             if current_folder_name.lower() == category.lower():
@@ -1090,10 +1033,8 @@ class MainWindow(QMainWindow):
                 parent_dir = os.path.dirname(src_path)
                 dest_dir = os.path.join(parent_dir, category)
                 
-                # Ensure destination directory exists
                 os.makedirs(dest_dir, exist_ok=True)
                 
-                # Check for collision and get a unique name
                 base, ext = os.path.splitext(filename)
                 counter = 1
                 new_filename = filename
@@ -1104,10 +1045,8 @@ class MainWindow(QMainWindow):
                     dest_path = os.path.join(dest_dir, new_filename)
                     counter += 1
                 
-                # Move file on disk
                 shutil.move(src_path, dest_path)
                 
-                # Update database
                 update_document_path(doc_id, dest_path, new_filename)
                 moved_count += 1
                 
@@ -1115,7 +1054,6 @@ class MainWindow(QMainWindow):
                 failed_count += 1
                 errors.append(f"{filename}: {exc}")
 
-        # Refresh UI
         self._reload_ui_data()
 
         if errors:
@@ -1136,7 +1074,7 @@ class MainWindow(QMainWindow):
             
         self._status_bar.showMessage(f"✓ Organized {moved_count} documents.")
 
-    # ── Scan callbacks ────────────────────────────────────────────────────────
+    # Scan callbacks
 
     def _on_scan_finished(self, result: dict):
         scan    = result.get("scan", {})
@@ -1160,7 +1098,7 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, "⚠ Scan Error", f"The scan failed:\n\n{error_msg}")
         self._status_bar.showMessage("✗ Scan failed.")
 
-    # ── Helpers ───────────────────────────────────────────────────────────────
+    # Helpers
 
     def _set_scanning(self, scanning: bool):
         self._btn_scan.setEnabled(not scanning)
