@@ -32,7 +32,7 @@ You will also need API keys for the AI providers:
 ### 1. Clone the Repository
 Open your terminal or command prompt and run:
 ```bash
-git clone https://github.com/yourusername/DocuWise.git
+git clone https://github.com/Yuvansh598/DocuWise.git
 cd DocuWise
 ```
 
